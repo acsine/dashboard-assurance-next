@@ -2558,6 +2558,7 @@ export const sinistresApi = {
 }
 
 export interface ExpertClaimDetail extends SinistreItem {
+  policy_number?: string | null
   summary?: string | null
   reparable?: boolean | null
   vehicle?: {
