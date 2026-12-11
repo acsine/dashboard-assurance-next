@@ -17,6 +17,7 @@ import {
   CardTitle,
   CardDescription,
 } from '@/components/ui/card'
+import { ConfigFormModal } from '@/components/dashboard/ConfigSection'
 import {
   CreditCard,
   Smartphone,
@@ -206,6 +207,7 @@ export function PaymentModePanel() {
 
   const [deleteTarget, setDeleteTarget] = useState<PaymentMethodItem | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
+  const [modeOpen, setModeOpen] = useState(false)
 
   useEffect(() => {
     if (data) {
@@ -235,6 +237,7 @@ export function PaymentModePanel() {
       }),
     onSuccess: () => {
       setConfigDirty(false)
+      setModeOpen(false)
       flashStatus({ kind: 'success', message: 'Configuration enregistrée.' })
       qc.invalidateQueries({ queryKey: ['payment-config'] })
       qc.invalidateQueries({ queryKey: ['pricing-settings'] })
@@ -337,185 +340,184 @@ export function PaymentModePanel() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
+    <div className="space-y-6">
       <InlineBanner status={configStatus} />
 
-      {/* Mode de collecte */}
-      <Card className="border-slate-200/80 shadow-xs">
-        <CardHeader className="border-b border-slate-100 bg-slate-50/50 pb-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-3">
-              <div className="rounded-xl border border-blue-100 bg-blue-50 p-2.5 text-blue-600">
-                <Zap className="h-5 w-5" />
-              </div>
-              <div>
-                <CardTitle className="text-base font-bold text-slate-900">
-                  Comment les primes sont encaissées
-                </CardTitle>
-                <CardDescription className="max-w-xl text-xs text-slate-500">
-                  Choix du flux côté application mobile : déclaration manuelle avec preuve, ou
-                  paiement automatique via API (si activé chez l&apos;opérateur).
-                </CardDescription>
-              </div>
-            </div>
-            <Button
-              onClick={() => updateConfigMutation.mutate()}
-              disabled={updateConfigMutation.isPending || !configDirty}
-              className="flex items-center gap-2 self-start rounded-xl bg-blue-600 text-xs font-bold text-white shadow-xs hover:bg-blue-700 disabled:opacity-50 sm:self-auto"
-            >
-              {updateConfigMutation.isPending ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Save className="h-4 w-4" />
-              )}
-              {configDirty ? 'Enregistrer les modifications' : 'À jour'}
-            </Button>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-xs">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-white">
+            {mode === 'MANUAL' ? <Smartphone className="h-4 w-4" /> : <Zap className="h-4 w-4" />}
           </div>
-        </CardHeader>
-
-        <CardContent className="space-y-5 p-6">
-          <div
-            className="grid grid-cols-1 gap-4 md:grid-cols-2"
-            role="radiogroup"
-            aria-label="Mode de paiement"
-          >
-            <button
-              type="button"
-              role="radio"
-              aria-checked={mode === 'MANUAL'}
-              onClick={() => {
-                setMode('MANUAL')
-                setConfigDirty(true)
-              }}
-              className={`rounded-2xl border-2 p-5 text-left transition-all ${
-                mode === 'MANUAL'
-                  ? 'border-blue-600 bg-blue-50/40 shadow-xs'
-                  : 'border-slate-200 bg-white hover:border-slate-300'
-              }`}
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div
-                    className={`rounded-xl p-2.5 ${
-                      mode === 'MANUAL' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-500'
-                    }`}
-                  >
-                    <Smartphone className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-bold text-slate-900">Manuel</span>
-                      <span className="rounded-full border border-emerald-200 bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                        Recommandé
-                      </span>
-                    </div>
-                    <p className="mt-0.5 text-xs text-slate-500">
-                      Dépôt sur vos comptes configurés ci-dessous + déclaration avec référence
-                    </p>
-                  </div>
-                </div>
-                <span
-                  className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${
-                    mode === 'MANUAL' ? 'border-blue-600 bg-blue-600' : 'border-slate-300'
-                  }`}
-                >
-                  {mode === 'MANUAL' ? <span className="h-2 w-2 rounded-full bg-white" /> : null}
-                </span>
-              </div>
-              <ul className="mt-4 space-y-1.5 border-t border-slate-200/60 pt-3 text-xs text-slate-600">
-                <li className="flex gap-2">
-                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                  Comptes visibles dans l&apos;app client
-                </li>
-                <li className="flex gap-2">
-                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                  Validation des preuves dans « Paiements déclarés »
-                </li>
-              </ul>
-            </button>
-
-            <button
-              type="button"
-              role="radio"
-              aria-checked={mode === 'API_DIRECT'}
-              onClick={() => {
-                setMode('API_DIRECT')
-                setConfigDirty(true)
-              }}
-              className={`rounded-2xl border-2 p-5 text-left transition-all ${
-                mode === 'API_DIRECT'
-                  ? 'border-blue-600 bg-blue-50/40 shadow-xs'
-                  : 'border-slate-200 bg-white hover:border-slate-300'
-              }`}
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div
-                    className={`rounded-xl p-2.5 ${
-                      mode === 'API_DIRECT'
-                        ? 'bg-blue-600 text-white'
-                        : 'bg-slate-100 text-slate-500'
-                    }`}
-                  >
-                    <Zap className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <span className="text-sm font-bold text-slate-900">API automatique</span>
-                    <p className="mt-0.5 text-xs text-slate-500">
-                      Push USSD / webhook — nécessite des clés marchandes actives
-                    </p>
-                  </div>
-                </div>
-                <span
-                  className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${
-                    mode === 'API_DIRECT' ? 'border-blue-600 bg-blue-600' : 'border-slate-300'
-                  }`}
-                >
-                  {mode === 'API_DIRECT' ? (
-                    <span className="h-2 w-2 rounded-full bg-white" />
-                  ) : null}
-                </span>
-              </div>
-              <ul className="mt-4 space-y-1.5 border-t border-slate-200/60 pt-3 text-xs text-slate-600">
-                <li className="flex gap-2">
-                  <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-slate-500" />
-                  Confirmation serveur sans saisie manuelle
-                </li>
-                <li className="flex gap-2">
-                  <AlertCircle className="h-3.5 w-3.5 shrink-0 text-amber-500" />
-                  Désactivé tant que l&apos;intégration n&apos;est pas finalisée
-                </li>
-              </ul>
-            </button>
-          </div>
-
-          <div className="space-y-2 rounded-2xl border border-slate-200/70 bg-slate-50/70 p-4">
-            <label
-              htmlFor="manual-instructions"
-              className="flex items-center gap-2 text-xs font-semibold text-slate-700"
-            >
-              <FileText className="h-3.5 w-3.5 text-slate-500" />
-              Message affiché aux assurés avant la déclaration
-            </label>
-            <Textarea
-              id="manual-instructions"
-              value={instructions}
-              onChange={(e) => {
-                setInstructions(e.target.value)
-                setConfigDirty(true)
-              }}
-              rows={4}
-              placeholder="Instructions de paiement..."
-              className="rounded-xl bg-white text-xs font-medium leading-relaxed"
-            />
-            <p className="flex items-start gap-1.5 text-[11px] text-slate-500">
-              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              Ce texte apparaît sur l&apos;écran « Déclarer un règlement » de l&apos;application
-              mobile.
+          <div className="min-w-0">
+            <p className="text-sm font-bold text-slate-900">
+              {mode === 'MANUAL' ? 'Encaissement manuel' : 'API automatique'}
+            </p>
+            <p className="truncate text-xs text-slate-500">
+              {mode === 'MANUAL'
+                ? 'Dépôt + déclaration avec preuve'
+                : 'Push USSD / webhook'}
+              {configDirty ? ' · modifications non enregistrées' : ''}
             </p>
           </div>
-        </CardContent>
-      </Card>
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="gap-1.5 text-xs font-bold"
+          onClick={() => setModeOpen(true)}
+        >
+          <Info className="h-3.5 w-3.5" />
+          Détail
+        </Button>
+      </div>
+
+      {modeOpen ? (
+        <ConfigFormModal
+          wide
+          title="Comment les primes sont encaissées"
+          description="Déclaration manuelle avec preuve, ou paiement automatique via API."
+          onClose={() => setModeOpen(false)}
+        >
+          <div className="space-y-5">
+            <div
+              className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+              role="radiogroup"
+              aria-label="Mode de paiement"
+            >
+              <button
+                type="button"
+                role="radio"
+                aria-checked={mode === 'MANUAL'}
+                onClick={() => {
+                  setMode('MANUAL')
+                  setConfigDirty(true)
+                }}
+                className={`rounded-2xl border-2 p-4 text-left transition-all ${
+                  mode === 'MANUAL'
+                    ? 'border-blue-600 bg-blue-50/40'
+                    : 'border-slate-200 bg-white hover:border-slate-300'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Smartphone className="h-4 w-4 text-blue-700" />
+                    <span className="text-sm font-bold text-slate-900">Manuel</span>
+                    <span className="rounded-full border border-emerald-200 bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                      Recommandé
+                    </span>
+                  </div>
+                  <span
+                    className={`flex h-4 w-4 items-center justify-center rounded-full border-2 ${
+                      mode === 'MANUAL' ? 'border-blue-600 bg-blue-600' : 'border-slate-300'
+                    }`}
+                  >
+                    {mode === 'MANUAL' ? <span className="h-1.5 w-1.5 rounded-full bg-white" /> : null}
+                  </span>
+                </div>
+                <p className="mt-2 text-xs text-slate-500">
+                  Dépôt sur vos comptes + déclaration avec référence.
+                </p>
+                <ul className="mt-3 space-y-1 text-xs text-slate-600">
+                  <li className="flex gap-2">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                    Comptes visibles dans l&apos;app client
+                  </li>
+                  <li className="flex gap-2">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                    Validation dans « Paiements déclarés »
+                  </li>
+                </ul>
+              </button>
+
+              <button
+                type="button"
+                role="radio"
+                aria-checked={mode === 'API_DIRECT'}
+                onClick={() => {
+                  setMode('API_DIRECT')
+                  setConfigDirty(true)
+                }}
+                className={`rounded-2xl border-2 p-4 text-left transition-all ${
+                  mode === 'API_DIRECT'
+                    ? 'border-blue-600 bg-blue-50/40'
+                    : 'border-slate-200 bg-white hover:border-slate-300'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Zap className="h-4 w-4 text-blue-700" />
+                    <span className="text-sm font-bold text-slate-900">API automatique</span>
+                  </div>
+                  <span
+                    className={`flex h-4 w-4 items-center justify-center rounded-full border-2 ${
+                      mode === 'API_DIRECT' ? 'border-blue-600 bg-blue-600' : 'border-slate-300'
+                    }`}
+                  >
+                    {mode === 'API_DIRECT' ? (
+                      <span className="h-1.5 w-1.5 rounded-full bg-white" />
+                    ) : null}
+                  </span>
+                </div>
+                <p className="mt-2 text-xs text-slate-500">
+                  Push USSD / webhook — clés marchandes requises.
+                </p>
+                <ul className="mt-3 space-y-1 text-xs text-slate-600">
+                  <li className="flex gap-2">
+                    <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+                    Confirmation serveur sans saisie manuelle
+                  </li>
+                  <li className="flex gap-2">
+                    <AlertCircle className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                    Désactivé tant que l&apos;intégration n&apos;est pas finalisée
+                  </li>
+                </ul>
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <label
+                htmlFor="manual-instructions"
+                className="flex items-center gap-2 text-xs font-semibold text-slate-700"
+              >
+                <FileText className="h-3.5 w-3.5 text-slate-500" />
+                Message affiché aux assurés avant la déclaration
+              </label>
+              <Textarea
+                id="manual-instructions"
+                value={instructions}
+                onChange={(e) => {
+                  setInstructions(e.target.value)
+                  setConfigDirty(true)
+                }}
+                rows={4}
+                placeholder="Instructions de paiement..."
+                className="rounded-xl bg-white text-xs font-medium leading-relaxed"
+              />
+              <p className="flex items-start gap-1.5 text-[11px] text-slate-500">
+                <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                Visible sur l&apos;écran « Déclarer un règlement » de l&apos;application mobile.
+              </p>
+            </div>
+
+            <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
+              <Button type="button" variant="ghost" onClick={() => setModeOpen(false)}>
+                Fermer
+              </Button>
+              <Button
+                type="button"
+                disabled={updateConfigMutation.isPending || !configDirty}
+                isLoading={updateConfigMutation.isPending}
+                onClick={() => updateConfigMutation.mutate()}
+                className="gap-1.5"
+              >
+                <Save className="h-3.5 w-3.5" />
+                Enregistrer
+              </Button>
+            </div>
+          </div>
+        </ConfigFormModal>
+      ) : null}
 
       {/* Comptes de versement */}
       <Card className="border-slate-200/80 shadow-xs">
@@ -682,43 +684,52 @@ export function PaymentModePanel() {
               )}
             </div>
           ) : (
-            <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              {manualMethods.map((m) => {
-                const def = typeDefFor(m.type)
-                const IconComp = def.icon
-                const toggling =
-                  toggleMethodMutation.isPending &&
-                  toggleMethodMutation.variables?.id === m.id
+            <div className="overflow-x-auto rounded-xl border border-slate-100">
+              <table className="w-full min-w-[720px] text-left text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/80 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-500">
+                    <th className="px-4 py-3">Compte</th>
+                    <th className="px-4 py-3">Type</th>
+                    <th className="px-4 py-3">Numéro</th>
+                    <th className="px-4 py-3">Bénéficiaire</th>
+                    <th className="px-4 py-3">Statut</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {manualMethods.map((m) => {
+                    const def = typeDefFor(m.type)
+                    const IconComp = def.icon
+                    const toggling =
+                      toggleMethodMutation.isPending &&
+                      toggleMethodMutation.variables?.id === m.id
 
-                return (
-                  <li
-                    key={m.id}
-                    className={`rounded-2xl border p-4 transition-all ${
-                      m.is_active
-                        ? 'border-slate-200 bg-white shadow-xs'
-                        : 'border-slate-200/60 bg-slate-50/80 opacity-75'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex min-w-0 items-start gap-3">
-                        <div className={`shrink-0 rounded-xl border p-2.5 ${def.color}`}>
-                          <IconComp className="h-5 w-5" />
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <h4 className="truncate text-sm font-bold text-slate-900">{m.label}</h4>
-                            <span
-                              className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
-                                m.is_active
-                                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                                  : 'border-slate-200 bg-slate-100 text-slate-500'
-                              }`}
-                            >
-                              {m.is_active ? 'Actif' : 'Masqué'}
-                            </span>
+                    return (
+                      <tr
+                        key={m.id}
+                        className={`hover:bg-slate-50/70 ${m.is_active ? '' : 'bg-slate-50/60 text-slate-500'}`}
+                      >
+                        <td className="px-4 py-3">
+                          <div className="flex min-w-0 items-center gap-3">
+                            <div className={`shrink-0 rounded-lg border p-2 ${def.color}`}>
+                              <IconComp className="h-4 w-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="truncate font-semibold text-slate-900">{m.label}</p>
+                              {m.instructions ? (
+                                <p className="mt-0.5 line-clamp-1 text-[11px] text-slate-500">
+                                  {m.instructions}
+                                </p>
+                              ) : null}
+                            </div>
                           </div>
-                          <p className="mt-1 flex items-center gap-1 font-mono text-xs font-semibold text-slate-800">
-                            <span className="truncate">{m.account_number}</span>
+                        </td>
+                        <td className="px-4 py-3 text-xs font-medium text-slate-600">{def.label}</td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-1">
+                            <span className="font-mono text-xs font-semibold text-slate-800">
+                              {m.account_number}
+                            </span>
                             <button
                               type="button"
                               title="Copier le numéro"
@@ -731,55 +742,60 @@ export function PaymentModePanel() {
                                 <Copy className="h-3.5 w-3.5" />
                               )}
                             </button>
-                          </p>
-                          {m.account_name ? (
-                            <p className="mt-0.5 text-[11px] text-slate-600">
-                              {m.account_name}
-                            </p>
-                          ) : null}
-                          {m.instructions ? (
-                            <p className="mt-1 line-clamp-2 text-[11px] italic text-slate-500">
-                              {m.instructions}
-                            </p>
-                          ) : null}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="mt-4 flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={toggling}
-                        onClick={() =>
-                          toggleMethodMutation.mutate({
-                            id: m.id,
-                            is_active: !m.is_active,
-                          })
-                        }
-                        className="rounded-lg text-[11px] font-bold"
-                      >
-                        {toggling ? (
-                          <Loader2 className="mr-1 h-3 w-3 animate-spin" />
-                        ) : null}
-                        {m.is_active ? 'Masquer' : 'Réactiver'}
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setDeleteTarget(m)}
-                        className="rounded-lg border-rose-200 text-[11px] font-bold text-rose-600 hover:bg-rose-50"
-                      >
-                        <Trash2 className="mr-1 h-3.5 w-3.5" />
-                        Supprimer
-                      </Button>
-                    </div>
-                  </li>
-                )
-              })}
-            </ul>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-xs text-slate-600">
+                          {m.account_name || '—'}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span
+                            className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-bold ${
+                              m.is_active
+                                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                : 'border-slate-200 bg-slate-100 text-slate-500'
+                            }`}
+                          >
+                            {m.is_active ? 'Actif' : 'Masqué'}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={toggling}
+                              onClick={() =>
+                                toggleMethodMutation.mutate({
+                                  id: m.id,
+                                  is_active: !m.is_active,
+                                })
+                              }
+                              className="text-[11px] font-bold"
+                            >
+                              {toggling ? (
+                                <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                              ) : null}
+                              {m.is_active ? 'Masquer' : 'Réactiver'}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setDeleteTarget(m)}
+                              className="border-rose-200 text-[11px] font-bold text-rose-600 hover:bg-rose-50"
+                            >
+                              <Trash2 className="mr-1 h-3.5 w-3.5" />
+                              Supprimer
+                            </Button>
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
         </CardContent>
       </Card>

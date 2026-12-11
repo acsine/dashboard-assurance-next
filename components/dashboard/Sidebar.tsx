@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { usePathname } from '@/i18n/navigation'
+import { useSearchParams } from 'next/navigation'
 import { useAuthStore } from '@/lib/stores/auth-store'
 import { useSidebarStore } from '@/lib/stores/sidebar-store'
 import {
@@ -7,14 +8,12 @@ import {
   Users,
   FileText,
   UserCheck,
-  TrendingUp,
   Wallet,
   Settings,
   LogOut,
   ShieldAlert,
   ChevronLeft,
   ChevronRight,
-  Menu,
   Loader2,
   MessageSquare,
   Target,
@@ -24,6 +23,8 @@ import {
   CreditCard,
   Inbox,
   ClipboardList,
+  ChevronDown,
+  type LucideIcon,
 } from 'lucide-react'
 import Link from 'next/link'
 import { authApi, portalClientApi } from '@/lib/api/mobi-assur'
@@ -31,8 +32,47 @@ import { ROLES, type Role } from '@/lib/auth/roles'
 import { useLocale, useTranslations } from 'next-intl'
 import { useQuery } from '@tanstack/react-query'
 
+const SETTINGS_BASE = '/dashboard/settings'
+
+const CONFIGURATION_SUBMENU: { tab: string; labelKey: string; group?: string }[] = [
+  { tab: 'payment-mode', labelKey: 'configPayment', group: 'Encaissement' },
+  { tab: 'pricing', labelKey: 'configPricing', group: 'Offre' },
+  { tab: 'commissions', labelKey: 'configCommissions', group: 'Offre' },
+  { tab: 'insurers', labelKey: 'configInsurers', group: 'Offre' },
+  { tab: 'categories', labelKey: 'configCategories', group: 'CIMA Auto' },
+  { tab: 'zones', labelKey: 'configZones', group: 'CIMA Auto' },
+  { tab: 'durations', labelKey: 'configDurations', group: 'CIMA Auto' },
+  { tab: 'rc', labelKey: 'configRc', group: 'CIMA Auto' },
+  { tab: 'vignette', labelKey: 'configVignette', group: 'CIMA Auto' },
+  { tab: 'fees', labelKey: 'configFees', group: 'CIMA Auto' },
+  { tab: 'branches', labelKey: 'configBranches', group: 'Autres' },
+  { tab: 'validation', labelKey: 'configValidation', group: 'Autres' },
+]
+
+type NavLinkItem = {
+  type: 'link'
+  name: string
+  path: string
+  icon: LucideIcon
+  roles: Role[]
+  badge?: number
+  badgeColor?: string
+}
+
+type NavGroupItem = {
+  type: 'group'
+  id: string
+  name: string
+  icon: LucideIcon
+  roles: Role[]
+  children: { tab: string; label: string; path: string; group?: string }[]
+}
+
+type NavItem = NavLinkItem | NavGroupItem
+
 export default function Sidebar() {
   const pathname = usePathname()
+  const searchParams = useSearchParams()
   const locale = useLocale()
   const t = useTranslations('nav')
   const tCommon = useTranslations('common')
@@ -41,6 +81,8 @@ export default function Sidebar() {
   const [isCollapsed, setIsCollapsed] = useState(false)
   const [navigatingTo, setNavigatingTo] = useState<string | null>(null)
   const [isLoggingOut, setIsLoggingOut] = useState(false)
+  const [configMenuOpen, setConfigMenuOpen] = useState(false)
+  const [activeSettingsTab, setActiveSettingsTab] = useState('payment-mode')
 
   // Requête légère pour badges temps réel
   const { data: portalKpis } = useQuery({
@@ -53,7 +95,18 @@ export default function Sidebar() {
   useEffect(() => {
     setIsMobileOpen(false)
     setNavigatingTo(null)
-  }, [pathname])
+    if (pathname.startsWith(SETTINGS_BASE)) {
+      setConfigMenuOpen(true)
+      if (pathname.includes('/insurers/')) {
+        setActiveSettingsTab('insurers')
+      } else {
+        const tab = searchParams.get('tab')
+        setActiveSettingsTab(
+          tab && CONFIGURATION_SUBMENU.some((c) => c.tab === tab) ? tab : 'payment-mode',
+        )
+      }
+    }
+  }, [pathname, searchParams, setIsMobileOpen])
 
   const handleLogout = async () => {
     if (isLoggingOut) return
@@ -67,141 +120,168 @@ export default function Sidebar() {
     }
   }
 
-  const handleNavigation = (path: string, e: React.MouseEvent) => {
-    if (pathname === path || (path !== '/dashboard' && pathname.startsWith(path))) {
+  const handleNavigation = (path: string) => {
+    const base = path.split('?')[0]
+    const onSameRoute =
+      pathname === base || (base !== '/dashboard' && pathname.startsWith(base))
+
+    if (path.startsWith(SETTINGS_BASE)) {
+      setConfigMenuOpen(true)
+    }
+
+    // Changement d’onglet Paramètres : même pathname, seul ?tab= change → pas de spinner
+    if (onSameRoute && path.includes('?')) {
+      setNavigatingTo(null)
       setIsMobileOpen(false)
       return
     }
+
+    if (onSameRoute) {
+      setIsMobileOpen(false)
+      return
+    }
+
     setNavigatingTo(path)
+  }
+
+  const configurationGroup: NavGroupItem = {
+    type: 'group',
+    id: 'configuration',
+    name: t('configuration'),
+    icon: Settings,
+    roles: [ROLES.ADMIN],
+    children: CONFIGURATION_SUBMENU.map((item) => ({
+      tab: item.tab,
+      label: t(item.labelKey),
+      path: `${SETTINGS_BASE}?tab=${item.tab}`,
+      group: item.group,
+    })),
   }
 
   const userRole = user?.role
 
+  const mkLink = (
+    item: Omit<NavLinkItem, 'type'>,
+  ): NavLinkItem => ({ type: 'link', ...item })
+
   // 4 Pôles Métiers Structurés ProMax
-  const sections = [
+  const sections: { title: string; items: NavItem[] }[] = [
     {
       title: t('sectionOperations'),
       items: [
-        {
+        mkLink({
           name: t('overview'),
           path: '/dashboard',
           icon: LayoutDashboard,
           roles: [ROLES.ADMIN, ROLES.RESPONSABLE],
-        },
-        {
+        }),
+        mkLink({
           name: t('clients'),
           path: '/dashboard/clients',
           icon: Users,
           roles: [ROLES.ADMIN, ROLES.RESPONSABLE],
-        },
-        {
+        }),
+        mkLink({
           name: t('contracts'),
           path: '/dashboard/contracts',
           icon: FileText,
           roles: [ROLES.ADMIN, ROLES.RESPONSABLE],
-        },
-        {
+        }),
+        mkLink({
           name: t('claims'),
           path: '/dashboard/sinistres',
           icon: AlertTriangle,
           roles: [ROLES.ADMIN, ROLES.RESPONSABLE],
           badge: portalKpis?.open_claims ? Number(portalKpis.open_claims) : undefined,
           badgeColor: 'bg-rose-500/20 text-rose-300 border border-rose-500/30',
-        },
-        {
+        }),
+        mkLink({
           name: t('declaredPayments'),
           path: '/dashboard/paiements-declares',
           icon: CreditCard,
           roles: [ROLES.ADMIN, ROLES.RESPONSABLE],
-          badge: portalKpis?.pending_client_payments ? Number(portalKpis.pending_client_payments) : undefined,
+          badge: portalKpis?.pending_client_payments
+            ? Number(portalKpis.pending_client_payments)
+            : undefined,
           badgeColor: 'bg-amber-500/20 text-amber-300 border border-amber-500/30',
-        },
-        {
+        }),
+        mkLink({
           name: t('clientRequests'),
           path: '/dashboard/demandes-clients',
           icon: Inbox,
           roles: [ROLES.ADMIN, ROLES.RESPONSABLE],
           badge: portalKpis?.open_requests ? Number(portalKpis.open_requests) : undefined,
           badgeColor: 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30',
-        },
+        }),
       ],
     },
     {
       title: t('sectionCommercial'),
       items: [
-        {
+        mkLink({
           name: t('prospects'),
           path: '/dashboard/prospects',
           icon: UserCheck,
           roles: [ROLES.ADMIN, ROLES.RESPONSABLE],
-        },
-        {
+        }),
+        mkLink({
           name: t('objectives'),
           path: '/dashboard/objectives',
           icon: Target,
           roles: [ROLES.ADMIN, ROLES.RESPONSABLE],
-        },
-        {
+        }),
+        mkLink({
           name: t('niches'),
           path: '/dashboard/niches',
           icon: Building2,
           roles: [ROLES.ADMIN, ROLES.RESPONSABLE],
-        },
-        {
+        }),
+        mkLink({
           name: t('dailyReports'),
           path: '/dashboard/rapports-journaliers',
           icon: ClipboardList,
           roles: [ROLES.ADMIN, ROLES.RESPONSABLE],
-        },
+        }),
       ],
     },
     {
       title: t('sectionFinance'),
       items: [
-        {
+        mkLink({
           name: t('wallet'),
           path: '/dashboard/wallet',
           icon: Wallet,
           roles: [ROLES.ADMIN, ROLES.RESPONSABLE],
-        },
-        {
+        }),
+        mkLink({
           name: t('rewards'),
           path: '/dashboard/rewards',
           icon: Gift,
           roles: [ROLES.ADMIN, ROLES.RESPONSABLE],
-        },
+        }),
       ],
     },
     {
       title: t('sectionSystem'),
       items: [
-        {
+        mkLink({
           name: t('users'),
           path: '/dashboard/users',
           icon: ShieldAlert,
           roles: [ROLES.ADMIN, ROLES.RESPONSABLE],
-        },
-        {
+        }),
+        mkLink({
           name: t('support'),
           path: '/dashboard/support',
           icon: MessageSquare,
           roles: [ROLES.ADMIN, ROLES.RESPONSABLE],
-        },
-        {
-          name: t('paymentAccounts'),
-          path: '/dashboard/settings?tab=payment-mode',
-          icon: CreditCard,
-          roles: [ROLES.ADMIN],
-        },
-        {
-          name: t('settings'),
-          path: '/dashboard/settings',
-          icon: Settings,
-          roles: [ROLES.ADMIN],
-        },
+        }),
+        configurationGroup,
       ],
     },
   ]
+
+  const isSettingsRoute = pathname.startsWith(SETTINGS_BASE)
 
   return (
     <>
@@ -284,43 +364,144 @@ export default function Sidebar() {
                   )}
                   <div className="space-y-0.5">
                     {visibleItems.map((item) => {
+                      if (item.type === 'group') {
+                        const group = item
+                        const groupActive = isSettingsRoute
+                        const showChildren =
+                          configMenuOpen && (!isCollapsed || isMobileOpen)
+
+                        if (isCollapsed && !isMobileOpen) {
+                          return (
+                            <Link
+                              key={group.id}
+                              href={`${SETTINGS_BASE}?tab=payment-mode`}
+                              title={group.name}
+                              onClick={() => handleNavigation(`${SETTINGS_BASE}?tab=payment-mode`)}
+                              className={`flex min-h-9 items-center justify-center rounded-xl px-3 py-2 text-xs font-bold transition-all ${
+                                groupActive
+                                  ? 'bg-blue-600 text-white shadow-md'
+                                  : 'text-slate-400 hover:bg-slate-800/70 hover:text-white'
+                              }`}
+                            >
+                              <group.icon className="h-4 w-4 shrink-0" strokeWidth={2} />
+                            </Link>
+                          )
+                        }
+
+                        return (
+                          <div key={group.id} className="space-y-0.5">
+                            <button
+                              type="button"
+                              onClick={() => setConfigMenuOpen((open) => !open)}
+                              className={`group flex w-full min-h-9 items-center justify-between rounded-xl px-3 py-2 text-xs font-bold transition-all ${
+                                groupActive
+                                  ? 'bg-slate-800/90 text-white'
+                                  : 'text-slate-400 hover:bg-slate-800/70 hover:text-white'
+                              }`}
+                            >
+                              <span className="flex items-center gap-2.5">
+                                <group.icon
+                                  className={`h-4 w-4 shrink-0 ${groupActive ? 'text-blue-300' : 'text-slate-400 group-hover:text-blue-400'}`}
+                                  strokeWidth={2}
+                                />
+                                <span className="truncate tracking-wide">{group.name}</span>
+                              </span>
+                              <ChevronDown
+                                className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${showChildren ? 'rotate-180' : ''}`}
+                              />
+                            </button>
+                            {showChildren ? (
+                              <div className="ml-3 space-y-0.5 border-l border-slate-700/80 pl-2">
+                                {group.children.map((child, idx) => {
+                                  const childActive =
+                                    isSettingsRoute && activeSettingsTab === child.tab
+                                  const navBase = navigatingTo?.split('?')[0]
+                                  const isNavigatingThis =
+                                    navigatingTo === child.path && pathname !== navBase
+                                  const showGroup =
+                                    child.group &&
+                                    child.group !== group.children[idx - 1]?.group
+                                  return (
+                                    <div key={child.tab}>
+                                      {showGroup ? (
+                                        <p className="px-2.5 pb-0.5 pt-2 text-[9px] font-bold uppercase tracking-wider text-slate-600">
+                                          {child.group}
+                                        </p>
+                                      ) : null}
+                                      <Link
+                                        href={child.path}
+                                        onClick={() => handleNavigation(child.path)}
+                                        className={`flex min-h-8 items-center rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition-all ${
+                                          childActive
+                                            ? 'bg-blue-600 text-white shadow-sm'
+                                            : 'text-slate-500 hover:bg-slate-800/60 hover:text-slate-200'
+                                        }`}
+                                      >
+                                        {isNavigatingThis ? (
+                                          <Loader2 className="mr-2 h-3.5 w-3.5 shrink-0 animate-spin" />
+                                        ) : null}
+                                        <span className="truncate">{child.label}</span>
+                                      </Link>
+                                    </div>
+                                  )
+                                })}
+                              </div>
+                            ) : null}
+                          </div>
+                        )
+                      }
+
+                      const link = item
                       const isActive =
-                        pathname === item.path ||
-                        (item.path !== '/dashboard' && pathname.startsWith(item.path))
-                      const isNavigatingThis = navigatingTo === item.path
+                        pathname === link.path ||
+                        (link.path !== '/dashboard' && pathname.startsWith(link.path))
+                      const isNavigatingThis = navigatingTo === link.path
 
                       return (
                         <Link
-                          key={item.path}
-                          href={item.path}
-                          onClick={(e) => handleNavigation(item.path, e)}
-                          title={isCollapsed && !isMobileOpen ? item.name : undefined}
+                          key={link.path}
+                          href={link.path}
+                          onClick={() => handleNavigation(link.path)}
+                          title={isCollapsed && !isMobileOpen ? link.name : undefined}
                           className={`group relative flex min-h-9 items-center ${isCollapsed && !isMobileOpen ? 'justify-center' : 'justify-between'} px-3 py-2 rounded-xl text-xs font-bold transition-all duration-150 whitespace-nowrap cursor-pointer ${
                             isActive
                               ? 'bg-blue-600 text-white shadow-md shadow-blue-900/40 font-black'
                               : 'text-slate-400 hover:bg-slate-800/70 hover:text-white font-medium'
                           }`}
                         >
-                          <div className={`flex items-center ${isCollapsed && !isMobileOpen ? 'justify-center' : 'gap-2.5'}`}>
+                          <div
+                            className={`flex items-center ${isCollapsed && !isMobileOpen ? 'justify-center' : 'gap-2.5'}`}
+                          >
                             {isNavigatingThis ? (
-                              <Loader2 className={`h-4 w-4 shrink-0 animate-spin ${isActive ? 'text-white' : 'text-blue-400'}`} strokeWidth={2.2} />
+                              <Loader2
+                                className={`h-4 w-4 shrink-0 animate-spin ${isActive ? 'text-white' : 'text-blue-400'}`}
+                                strokeWidth={2.2}
+                              />
                             ) : (
-                              <item.icon className={`h-4 w-4 shrink-0 transition-transform duration-150 group-hover:scale-105 ${isActive ? 'text-white' : 'text-slate-400 group-hover:text-blue-400'}`} strokeWidth={2} />
+                              <link.icon
+                                className={`h-4 w-4 shrink-0 transition-transform duration-150 group-hover:scale-105 ${isActive ? 'text-white' : 'text-slate-400 group-hover:text-blue-400'}`}
+                                strokeWidth={2}
+                              />
                             )}
                             {(!isCollapsed || isMobileOpen) && (
-                              <span className="truncate tracking-wide">{item.name}</span>
+                              <span className="truncate tracking-wide">{link.name}</span>
                             )}
                           </div>
-                          
-                          {/* Badges de compteurs dynamiques */}
-                          {(!isCollapsed || isMobileOpen) && item.badge !== undefined && item.badge > 0 && (
-                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${item.badgeColor || 'bg-blue-500/20 text-blue-300'}`}>
-                              {item.badge}
-                            </span>
-                          )}
-                          {isActive && (!isCollapsed || isMobileOpen) && (!item.badge || item.badge === 0) && (
-                            <span className="w-1.5 h-1.5 rounded-full bg-blue-300 shrink-0" />
-                          )}
+
+                          {(!isCollapsed || isMobileOpen) &&
+                            link.badge !== undefined &&
+                            link.badge > 0 && (
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${link.badgeColor || 'bg-blue-500/20 text-blue-300'}`}
+                              >
+                                {link.badge}
+                              </span>
+                            )}
+                          {isActive &&
+                            (!isCollapsed || isMobileOpen) &&
+                            (!link.badge || link.badge === 0) && (
+                              <span className="w-1.5 h-1.5 rounded-full bg-blue-300 shrink-0" />
+                            )}
                         </Link>
                       )
                     })}

@@ -16,9 +16,28 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { toast } from 'sonner'
-import { useTranslations } from 'next-intl'
-import { Loader2, Pencil, Plus, RefreshCw, Trash2, Upload, Download } from 'lucide-react'
+import {
+  Loader2,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Trash2,
+  Upload,
+  Download,
+  Check,
+  Building2,
+  Shield,
+  Users,
+  HelpCircle,
+  BarChart3,
+  Table2,
+  FileSpreadsheet,
+  Eye,
+  X,
+} from 'lucide-react'
 import { generateInsurerTariffExcelTemplate } from '@/lib/excel/import-engine'
+import { Link } from '@/i18n/navigation'
+import { InsurerFeesComparisonChart } from '@/components/dashboard/InsurerFeesComparisonChart'
 
 const ALL_PRODUCT_LINES: { code: ProductLineCode; label: string }[] = [
   { code: 'AUTO', label: 'Automobile' },
@@ -27,7 +46,257 @@ const ALL_PRODUCT_LINES: { code: ProductLineCode; label: string }[] = [
   { code: 'AUTRE', label: 'Autre' },
 ]
 
-function ProductLinesCheckboxes({
+const LINE_BADGE: Record<
+  ProductLineCode,
+  { label: string; className: string }
+> = {
+  AUTO: { label: 'Auto', className: 'bg-slate-800 text-white border-slate-800' },
+  SANTE: { label: 'Santé', className: 'bg-rose-50 text-rose-800 border-rose-200' },
+  VOYAGE: { label: 'Voyage', className: 'bg-sky-50 text-sky-800 border-sky-200' },
+  AUTRE: { label: 'Autre', className: 'bg-violet-50 text-violet-800 border-violet-200' },
+}
+
+export function InsurerAvatar({ name, size = 'md' }: { name: string; size?: 'sm' | 'md' }) {
+  const letter = (name.trim()[0] || '?').toUpperCase()
+  const box = size === 'sm' ? 'h-8 w-8 rounded-lg text-xs' : 'h-10 w-10 rounded-xl text-sm'
+  return (
+    <div
+      className={`flex shrink-0 items-center justify-center bg-gradient-to-br from-slate-800 to-slate-600 font-bold text-white shadow-sm ${box}`}
+      aria-hidden
+    >
+      {letter}
+    </div>
+  )
+}
+
+export function LineBadges({ lines }: { lines: ProductLineCode[] }) {
+  return (
+    <div className="flex flex-wrap gap-1">
+      {lines.map((line) => {
+        const badge = LINE_BADGE[line]
+        return (
+          <span
+            key={line}
+            className={`rounded-md border px-2 py-0.5 text-[10px] font-bold ${badge.className}`}
+          >
+            {badge.label}
+          </span>
+        )
+      })}
+    </div>
+  )
+}
+
+type InsurersModal =
+  | 'policy-help'
+  | 'manual-pick'
+  | 'compliance'
+  | 'add-insurer'
+  | 'fees-table'
+  | 'fees-chart'
+
+function PageModal({
+  title,
+  description,
+  onClose,
+  children,
+  wide,
+  className = '',
+}: {
+  title: string
+  description?: string
+  onClose: () => void
+  children: React.ReactNode
+  wide?: boolean
+  className?: string
+}) {
+  return (
+    <div
+      className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div
+        className={`flex max-h-[90vh] w-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl ${
+          className || (wide ? 'max-w-4xl' : 'max-w-lg')
+        }`}
+      >
+        <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900">{title}</h3>
+            {description ? (
+              <p className="mt-0.5 text-xs text-slate-500">{description}</p>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            aria-label="Fermer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <div className="custom-scrollbar overflow-y-auto px-5 py-4">{children}</div>
+      </div>
+    </div>
+  )
+}
+
+function ExcelTariffBar({
+  insurers,
+  selectedId,
+  onSelect,
+  onDownload,
+  onImport,
+  busy,
+  picking,
+}: {
+  insurers: InsurerWithFees[]
+  selectedId: string
+  onSelect: (id: string) => void
+  onDownload: () => void
+  onImport: () => void
+  busy: boolean
+  picking: boolean
+}) {
+  return (
+    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+      <div className="flex flex-col gap-4 p-4 md:p-5 xl:flex-row xl:items-center xl:justify-between">
+        <div className="flex min-w-0 items-start gap-3.5">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-white">
+            <FileSpreadsheet className="h-5 w-5" strokeWidth={1.75} />
+          </div>
+          <div className="min-w-0">
+            <h3 className="text-sm font-bold text-slate-900">Import des tarifs Excel</h3>
+            <p className="mt-0.5 max-w-xl text-xs leading-relaxed text-slate-500">
+              Téléchargez le modèle, saisissez les barèmes, puis importez le fichier{' '}
+              <span className="font-semibold text-slate-700">.xlsx</span> sur un assureur AUTO.
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <select
+            value={selectedId}
+            onChange={(e) => onSelect(e.target.value)}
+            disabled={insurers.length === 0}
+            aria-label="Assureur cible de l’import Excel"
+            className="h-10 min-w-[210px] rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-800 outline-none focus:ring-2 focus:ring-blue-500/30 disabled:bg-slate-50 disabled:text-slate-400"
+          >
+            {insurers.length === 0 ? (
+              <option value="">Aucun assureur AUTO</option>
+            ) : (
+              insurers.map((ins) => (
+                <option key={ins.id} value={ins.id}>
+                  {ins.name} ({ins.code})
+                </option>
+              ))
+            )}
+          </select>
+          <Button
+            type="button"
+            variant="outline"
+            className="h-10 gap-1.5"
+            onClick={onDownload}
+          >
+            <Download className="h-4 w-4" />
+            Télécharger le modèle
+          </Button>
+          <Button
+            type="button"
+            variant="default"
+            className="h-10 gap-1.5"
+            disabled={!selectedId || busy}
+            isLoading={busy || picking}
+            onClick={onImport}
+          >
+            <Upload className="h-4 w-4" />
+            {picking ? 'Sélecteur…' : busy ? 'Import…' : 'Importer Excel'}
+          </Button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function InsurersKpiStrip({
+  total,
+  active,
+  withFees,
+  agentsMode,
+  agentsQuoteReady,
+  onOpenCompliance,
+}: {
+  total: number
+  active: number
+  withFees: number
+  agentsMode: string
+  agentsQuoteReady: boolean
+  onOpenCompliance: () => void
+}) {
+  const cards = [
+    {
+      label: 'Assureurs',
+      value: String(total),
+      hint: `${active} actif${active !== 1 ? 's' : ''}`,
+    },
+    {
+      label: 'Grilles AUTO',
+      value: String(withFees),
+      hint: 'frais importés',
+    },
+    {
+      label: 'Devis agents',
+      value: agentsMode,
+      hint: 'politique tarifaire',
+    },
+  ]
+
+  return (
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {cards.map((card) => (
+        <div
+          key={card.label}
+          className="rounded-2xl border border-slate-200 bg-white px-4 py-3.5 shadow-xs"
+        >
+          <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">
+            {card.label}
+          </p>
+          <p className="mt-1 text-2xl font-bold tabular-nums tracking-tight text-slate-900">
+            {card.value}
+          </p>
+          <p className="mt-0.5 text-[11px] text-slate-500">{card.hint}</p>
+        </div>
+      ))}
+      <button
+        type="button"
+        onClick={onOpenCompliance}
+        className={`rounded-2xl border px-4 py-3.5 text-left shadow-xs transition-colors ${
+          agentsQuoteReady
+            ? 'border-emerald-200 bg-emerald-50/90 hover:bg-emerald-50'
+            : 'border-amber-200 bg-amber-50/90 hover:bg-amber-50'
+        }`}
+      >
+        <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-500">
+          Conformité
+        </p>
+        <div className="mt-1 flex items-center gap-2">
+          <Shield
+            className={`h-4 w-4 shrink-0 ${
+              agentsQuoteReady ? 'text-emerald-600' : 'text-amber-600'
+            }`}
+          />
+          <p className="text-sm font-bold text-slate-900">
+            {agentsQuoteReady ? 'Prêt pour les devis' : 'À compléter'}
+          </p>
+        </div>
+        <p className="mt-0.5 text-[11px] text-slate-500">Voir le détail</p>
+      </button>
+    </div>
+  )
+}
+
+export function ProductLinesCheckboxes({
   value,
   onChange,
 }: {
@@ -47,26 +316,28 @@ function ProductLinesCheckboxes({
     }
   }
   return (
-    <div className="flex flex-wrap gap-2">
+    <div
+      className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+      role="group"
+      aria-label="Branches d'assurance"
+    >
       {ALL_PRODUCT_LINES.map((line) => {
         const checked = value.includes(line.code)
         return (
-          <label
+          <button
             key={line.code}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] cursor-pointer ${
+            type="button"
+            aria-pressed={checked}
+            onClick={() => toggle(line.code)}
+            className={`flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border-2 px-2 text-[11px] font-semibold transition-colors ${
               checked
-                ? 'border-blue-500 bg-blue-50 text-blue-800 font-semibold'
-                : 'border-gray-200 bg-white text-gray-600'
+                ? 'border-blue-600 bg-blue-600 text-white shadow-xs'
+                : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50'
             }`}
           >
-            <input
-              type="checkbox"
-              className="sr-only"
-              checked={checked}
-              onChange={() => toggle(line.code)}
-            />
-            {line.label}
-          </label>
+            {checked ? <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={2.5} /> : null}
+            <span className="truncate">{line.label}</span>
+          </button>
         )
       })}
     </div>
@@ -87,17 +358,17 @@ function generateInsurerCode(name: string): string {
   return `${base}_${rand}_${ts}`.slice(0, 30)
 }
 
-function formatMoney(n?: number | null) {
+export function formatMoney(n?: number | null) {
   if (n == null || Number.isNaN(Number(n))) return '—'
   return Number(n).toLocaleString('fr-FR')
 }
 
-function formatPct(n?: number | null) {
+export function formatPct(n?: number | null) {
   if (n == null || Number.isNaN(Number(n))) return '—'
   return `${(Number(n) * 100).toFixed(2)} %`
 }
 
-const FEE_FIELDS: Array<{ key: keyof FeeSchedule; label: string; pct?: boolean }> = [
+export const FEE_FIELDS: Array<{ key: keyof FeeSchedule; label: string; pct?: boolean }> = [
   { key: 'dr_rate', label: 'Taux DR (%)', pct: true },
   { key: 'dr_amount', label: 'DR fixe (FCFA)' },
   { key: 'ipt_amount', label: 'IPT (FCFA)' },
@@ -112,102 +383,7 @@ const FEE_FIELDS: Array<{ key: keyof FeeSchedule; label: string; pct?: boolean }
   { key: 'coeff_12m', label: 'Coeff. 12 mois (%)', pct: true },
 ]
 
-function FeesComparisonChart({ items }: { items: InsurerWithFees[] }) {
-  const rows = items.filter((i) => i.is_active && i.fees)
-  const metrics: Array<{
-    key: 'acc' | 'fc' | 'cr'
-    label: string
-    color: string
-    value: (ins: InsurerWithFees) => number
-  }> = [
-    {
-      key: 'acc',
-      label: 'ACC (accessoires)',
-      color: 'bg-blue-500',
-      value: (ins) => Number(ins.fees?.acc_amount || 0),
-    },
-    {
-      key: 'fc',
-      label: 'FC / ASAC',
-      color: 'bg-emerald-500',
-      value: (ins) => Number(ins.fees?.fc_amount || 0),
-    },
-    {
-      key: 'cr',
-      label: 'Carte rose',
-      color: 'bg-amber-500',
-      value: (ins) => Number(ins.fees?.cr_amount || 0),
-    },
-  ]
-
-  if (rows.length === 0) {
-    return (
-      <div className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-400">
-        Aucune grille de frais à comparer. Importez un Excel ou éditez les frais.
-      </div>
-    )
-  }
-
-  return (
-    <div className="space-y-5">
-      <p className="text-[11px] text-slate-500">
-        Comparaison des montants entre les {rows.length} assureur
-        {rows.length > 1 ? 's' : ''} actif{rows.length > 1 ? 's' : ''} disposant
-        d’une grille de frais.
-      </p>
-      <div className="flex flex-wrap gap-3 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-        {metrics.map((m) => (
-          <span key={m.key} className="inline-flex items-center gap-1.5">
-            <span className={`h-2.5 w-2.5 rounded-sm ${m.color}`} /> {m.label}
-          </span>
-        ))}
-      </div>
-
-      {metrics.map((metric) => {
-        const values = rows.map((ins) => ({
-          id: ins.id,
-          name: ins.name,
-          code: ins.code,
-          amount: metric.value(ins),
-        }))
-        const maxVal = Math.max(1, ...values.map((v) => v.amount))
-        return (
-          <div key={metric.key} className="space-y-2">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
-              {metric.label}
-            </p>
-            <div className="space-y-2">
-              {values.map((v) => (
-                <div key={v.id} className="grid grid-cols-[minmax(0,7.5rem)_1fr_auto] gap-2 items-center">
-                  <p className="text-[11px] font-medium text-slate-700 truncate" title={`${v.name} (${v.code})`}>
-                    {v.name}
-                    <span className="block text-[10px] text-slate-400 font-normal truncate">
-                      {v.code}
-                    </span>
-                  </p>
-                  <div className="h-3 rounded-full bg-slate-100 overflow-hidden">
-                    <div
-                      className={`h-full rounded-full ${metric.color} transition-all`}
-                      style={{
-                        width: `${Math.max(v.amount > 0 ? 4 : 0, (v.amount / maxVal) * 100)}%`,
-                      }}
-                      title={`${formatMoney(v.amount)} FCFA`}
-                    />
-                  </div>
-                  <span className="text-[11px] font-mono text-slate-600 tabular-nums whitespace-nowrap">
-                    {formatMoney(v.amount)}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )
-      })}
-    </div>
-  )
-}
-
-function InsurerFeesEditModal({
+export function InsurerFeesEditModal({
   insurer,
   fees,
   onClose,
@@ -250,8 +426,8 @@ function InsurerFeesEditModal({
   })
 
   return (
-    <div className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
-      <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto scrollbar-hide rounded-2xl bg-white shadow-2xl border border-gray-100">
+    <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
+      <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto scrollbar-hide rounded-2xl bg-white shadow-2xl border border-gray-100 relative z-[120]">
         <div className="p-5 border-b border-gray-50">
           <h3 className="text-sm font-bold text-gray-900 uppercase tracking-wider">
             Modifier les tarifs — {insurer.name}
@@ -304,17 +480,16 @@ function InsurerFeesEditModal({
 }
 
 export function InsurersPanelContent() {
-  const t = useTranslations('insurers')
   const [newInsurerCode, setNewInsurerCode] = useState('')
   const [newInsurerName, setNewInsurerName] = useState('')
   const [newInsurerLines, setNewInsurerLines] = useState<ProductLineCode[]>(['AUTO'])
-  const [editingLinesInsurerId, setEditingLinesInsurerId] = useState<string | null>(null)
-  const [editingLinesDraft, setEditingLinesDraft] = useState<ProductLineCode[]>(['AUTO'])
   const [pickingInsurerId, setPickingInsurerId] = useState<string | null>(null)
   const [importingInsurerId, setImportingInsurerId] = useState<string | null>(null)
   const [lastImportSummary, setLastImportSummary] = useState<string | null>(null)
   const [lastImportedInsurerId, setLastImportedInsurerId] = useState<string | null>(null)
   const [editingInsurer, setEditingInsurer] = useState<InsurerWithFees | null>(null)
+  const [openModal, setOpenModal] = useState<InsurersModal | null>(null)
+  const [excelTargetId, setExcelTargetId] = useState('')
   const fileInputRef = useRef<HTMLInputElement>(null)
   const pendingInsurerIdRef = useRef<string | null>(null)
   const queryClient = useQueryClient()
@@ -330,6 +505,17 @@ export function InsurersPanelContent() {
   }, [data])
 
   const policy: InsurerPolicy = data?.policy || { mode: 'AUTO', selected_insurer_id: null }
+
+  useEffect(() => {
+    const autos = insurers.filter((i) => i.is_active && insurerSupportsLine(i, 'AUTO'))
+    if (autos.length === 0) {
+      setExcelTargetId('')
+      return
+    }
+    setExcelTargetId((current) =>
+      autos.some((i) => i.id === current) ? current : autos[0].id,
+    )
+  }, [insurers])
 
   useEffect(() => {
     const onFocus = () => {
@@ -380,28 +566,6 @@ export function InsurersPanelContent() {
     onError: (err: Error) => toast.error(err.message || 'Erreur lors de la mise à jour'),
   })
 
-  const updateLinesMutation = useMutation({
-    mutationFn: ({
-      ins,
-      product_lines,
-    }: {
-      ins: InsurerWithFees
-      product_lines: ProductLineCode[]
-    }) =>
-      insurersApi.update(ins.id, {
-        code: ins.code,
-        name: ins.name,
-        product_lines,
-        is_active: ins.is_active,
-      }),
-    onSuccess: () => {
-      setEditingLinesInsurerId(null)
-      refresh()
-      toast.success('Branches mises à jour')
-    },
-    onError: (err: Error) => toast.error(err.message || 'Erreur branches'),
-  })
-
   const policyMutation = useMutation({
     mutationFn: (payload: InsurerPolicy) => insurersApi.setPolicy(payload),
     onSuccess: () => {
@@ -415,7 +579,6 @@ export function InsurersPanelContent() {
     mutationFn: (ins: InsurerWithFees) => insurersApi.delete(ins.id),
     onSuccess: (result, ins) => {
       if (editingInsurer?.id === ins.id) setEditingInsurer(null)
-      if (editingLinesInsurerId === ins.id) setEditingLinesInsurerId(null)
       refresh()
       const d = result?.deleted
       const parts = d
@@ -543,9 +706,12 @@ export function InsurersPanelContent() {
       'l’assureur agents n’a pas de grille de frais — importez son tarif'
   }
   const agentsQuoteReady = agentsBlockReason == null
+  const activeInsurerCount = insurers.filter((i) => i.is_active).length
+  const withFeesCount = insurers.filter((i) => i.is_active && i.fees).length
+  const agentsModeLabel = policy.mode === 'AUTO' ? 'AUTO' : 'MANUEL'
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <input
         ref={fileInputRef}
         type="file"
@@ -555,7 +721,7 @@ export function InsurersPanelContent() {
       />
 
       {importingInsurerId && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/35 backdrop-blur-sm">
+        <div className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-900/35 backdrop-blur-sm">
           <div className="flex flex-col items-center gap-3 rounded-2xl bg-white px-8 py-6 shadow-xl">
             <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
             <p className="text-sm font-semibold text-slate-700">Import du tarif Excel…</p>
@@ -578,385 +744,518 @@ export function InsurersPanelContent() {
         </div>
       ) : (
         <>
-          <div className="p-4 border border-blue-100 rounded-lg bg-blue-50/40 space-y-3">
-            <h4 className="text-xs font-bold text-blue-800 uppercase tracking-wider">
-              {t('title')}
-            </h4>
-            {!agentsQuoteReady && (
-              <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 font-medium">
-                Les devis agents sont bloqués : {agentsBlockReason}
-              </div>
-            )}
-            <p className="text-xs text-gray-600">
-              AUTO = meilleur PTTC parmi les assureurs actifs. MANUEL = tous les devis agents
-              utilisent la compagnie sélectionnée (frais + barème RC de cet assureur).
+          <ExcelTariffBar
+            insurers={autoInsurers}
+            selectedId={excelTargetId}
+            onSelect={setExcelTargetId}
+            onDownload={() => {
+              const target = autoInsurers.find((i) => i.id === excelTargetId)
+              generateInsurerTariffExcelTemplate(
+                target ? { code: target.code, name: target.name } : undefined,
+              )
+            }}
+            onImport={() => {
+              if (!excelTargetId) {
+                toast.error('Choisissez d’abord un assureur AUTO')
+                return
+              }
+              void openFilePicker(excelTargetId)
+            }}
+            busy={!!importingInsurerId && importingInsurerId === excelTargetId}
+            picking={pickingInsurerId === excelTargetId}
+          />
+
+          {lastImportSummary ? (
+            <div
+              className={`rounded-xl border px-4 py-2.5 text-xs ${
+                lastImportSummary.startsWith('Échec')
+                  ? 'border-red-200 bg-red-50 text-red-800'
+                  : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+              }`}
+            >
+              Dernier import
+              {lastImportedInsurerId
+                ? ` · ${insurers.find((i) => i.id === lastImportedInsurerId)?.name ?? ''}`
+                : ''}
+              {' — '}
+              {lastImportSummary}
+            </div>
+          ) : null}
+
+          <InsurersKpiStrip
+            total={insurers.length}
+            active={activeInsurerCount}
+            withFees={withFeesCount}
+            agentsMode={agentsModeLabel}
+            agentsQuoteReady={agentsQuoteReady}
+            onOpenCompliance={() => setOpenModal('compliance')}
+          />
+
+          <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-xs sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-sm text-slate-600">
+              {policy.mode === 'MANUAL' && policy.selected_insurer ? (
+                <>
+                  Mode <span className="font-semibold text-slate-900">MANUEL</span> —{' '}
+                  <span className="font-semibold text-blue-700">
+                    {policy.selected_insurer.name}
+                  </span>
+                  <span className="font-mono text-xs text-slate-400">
+                    {' '}
+                    ({policy.selected_insurer.code})
+                  </span>
+                </>
+              ) : (
+                <>
+                  Mode <span className="font-semibold text-slate-900">AUTO</span> — meilleur PTTC
+                  parmi les assureurs actifs
+                </>
+              )}
             </p>
-            {policy.mode === 'MANUAL' && policy.selected_insurer && (
-              <p className="text-xs font-semibold text-blue-700">
-                Assureur agents actuel : {policy.selected_insurer.name} (
-                {policy.selected_insurer.code})
-              </p>
-            )}
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={policy.mode === 'AUTO' ? 'default' : 'ghost'}
+                  className="rounded-lg text-xs font-bold"
+                  onClick={() =>
+                    policyMutation.mutate({ mode: 'AUTO', selected_insurer_id: null })
+                  }
+                >
+                  AUTO
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={policy.mode === 'MANUAL' ? 'default' : 'ghost'}
+                  className="rounded-lg text-xs font-bold"
+                  onClick={() => {
+                    const first = autoInsurers[0]
+                    if (!first) {
+                      toast.error('Créez d’abord un assureur AUTO actif')
+                      return
+                    }
+                    policyMutation.mutate({
+                      mode: 'MANUAL',
+                      selected_insurer_id: first.id,
+                    })
+                  }}
+                >
+                  MANUEL
+                </Button>
+              </div>
               <Button
                 type="button"
                 size="sm"
-                variant={policy.mode === 'AUTO' ? 'default' : 'outline'}
-                onClick={() =>
-                  policyMutation.mutate({ mode: 'AUTO', selected_insurer_id: null })
-                }
+                variant="ghost"
+                className="gap-1.5 text-xs"
+                onClick={() => setOpenModal('policy-help')}
               >
-                AUTO — meilleur prix
+                <HelpCircle className="h-3.5 w-3.5" />
+                Guide
+              </Button>
+              {policy.mode === 'MANUAL' ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="gap-1.5 text-xs font-bold"
+                  onClick={() => setOpenModal('manual-pick')}
+                >
+                  <Users className="h-3.5 w-3.5" />
+                  Assureur agents
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="gap-1.5 text-xs"
+                onClick={() => setOpenModal('fees-chart')}
+              >
+                <BarChart3 className="h-3.5 w-3.5" />
+                Comparatif
               </Button>
               <Button
                 type="button"
                 size="sm"
-                variant={policy.mode === 'MANUAL' ? 'default' : 'outline'}
-                onClick={() => {
-                  const first = autoInsurers[0]
-                  if (!first) {
-                    toast.error('Créez d’abord un assureur AUTO actif')
-                    return
-                  }
-                  policyMutation.mutate({
-                    mode: 'MANUAL',
-                    selected_insurer_id: first.id,
-                  })
-                }}
+                variant="ghost"
+                className="gap-1.5 text-xs"
+                onClick={() => setOpenModal('fees-table')}
               >
-                MANUEL
+                <Table2 className="h-3.5 w-3.5" />
+                Grille frais
               </Button>
             </div>
-            {policy.mode === 'MANUAL' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          </div>
+
+          {!agentsQuoteReady ? (
+            <p className="text-xs font-medium text-amber-800">
+              Devis agents limités —{' '}
+              <button
+                type="button"
+                className="font-bold underline underline-offset-2"
+                onClick={() => setOpenModal('compliance')}
+              >
+                voir la conformité
+              </button>
+            </p>
+          ) : null}
+
+          <section className="space-y-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Compagnies partenaires</h3>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Frais, branches et import Excel par assureur.
+                </p>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                className="w-fit gap-1.5 text-xs font-bold"
+                onClick={() => setOpenModal('add-insurer')}
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Nouvel assureur
+              </Button>
+            </div>
+
+          {insurers.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-200 bg-white py-12 text-center">
+              <Building2 className="mx-auto mb-2 h-8 w-8 text-slate-300" />
+              <p className="text-sm font-semibold text-slate-600">Aucun assureur</p>
+              <p className="text-xs text-slate-500">
+                Utilisez le bouton « Nouvel assureur » pour commencer.
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-xs">
+              <table className="w-full min-w-[720px] text-left text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/80 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-500">
+                    <th className="px-4 py-3">Assureur</th>
+                    <th className="px-4 py-3">Branches</th>
+                    <th className="px-4 py-3">Grille AUTO</th>
+                    <th className="px-4 py-3">Statut</th>
+                    <th className="px-4 py-3 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {insurers.map((insurer) => {
+                    const lines = insurerProductLines(insurer)
+                    const hasAuto = insurerSupportsLine(insurer, 'AUTO')
+                    return (
+                      <tr key={insurer.id} className="hover:bg-slate-50/70">
+                        <td className="px-4 py-3">
+                          <div className="flex min-w-0 items-center gap-3">
+                            <InsurerAvatar name={insurer.name} size="sm" />
+                            <div className="min-w-0">
+                              <p className="truncate font-semibold text-slate-900">
+                                {insurer.name}
+                              </p>
+                              <p className="font-mono text-[11px] text-slate-400">{insurer.code}</p>
+                              {insurer.is_selected_for_agents ? (
+                                <span className="mt-1 inline-flex rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700">
+                                  Devis agents
+                                </span>
+                              ) : null}
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <LineBadges lines={lines} />
+                        </td>
+                        <td className="px-4 py-3">
+                          {insurer.fees ? (
+                            <span className="inline-flex rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                              Importée
+                            </span>
+                          ) : hasAuto ? (
+                            <span className="inline-flex rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                              À importer
+                            </span>
+                          ) : (
+                            <span className="text-xs text-slate-400">—</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span
+                            className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
+                              insurer.is_active
+                                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                : 'border-slate-200 bg-slate-50 text-slate-500'
+                            }`}
+                          >
+                            {insurer.is_active ? 'Actif' : 'Inactif'}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <Button
+                            asChild
+                            size="sm"
+                            variant="outline"
+                            className="gap-1.5 text-xs font-semibold"
+                          >
+                            <Link href={`/dashboard/settings/insurers/${insurer.id}`}>
+                              <Eye className="h-3.5 w-3.5" />
+                              Détail
+                            </Link>
+                          </Button>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          </section>
+
+          {openModal === 'policy-help' ? (
+            <PageModal
+              title="Politique devis agents"
+              description="Choisissez comment les agents calculent et proposent les primes AUTO."
+              onClose={() => setOpenModal(null)}
+            >
+              <div className="space-y-4 text-sm leading-relaxed text-slate-600">
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                  <p className="font-bold text-slate-900">Mode AUTO</p>
+                  <p className="mt-1 text-xs">
+                    Le système compare le PTTC de tous les assureurs AUTO actifs et retient
+                    automatiquement la meilleure offre pour chaque devis agent.
+                  </p>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                  <p className="font-bold text-slate-900">Mode MANUEL</p>
+                  <p className="mt-1 text-xs">
+                    Tous les devis agents utilisent la même compagnie : ses frais, son barème RC et
+                    sa grille Excel importée. Utile pour un partenariat exclusif ou une campagne
+                    ciblée.
+                  </p>
+                </div>
+              </div>
+            </PageModal>
+          ) : null}
+
+          {openModal === 'manual-pick' ? (
+            <PageModal
+              title="Assureur des devis agents"
+              description="Compagnie utilisée pour tous les devis en mode MANUEL."
+              onClose={() => setOpenModal(null)}
+            >
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {autoInsurers.map((ins) => (
                   <button
                     key={ins.id}
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
                       policyMutation.mutate({
                         mode: 'MANUAL',
                         selected_insurer_id: ins.id,
                       })
-                    }
-                    className={`text-left p-3 rounded border text-xs ${
+                      setOpenModal(null)
+                    }}
+                    className={`rounded-xl border p-4 text-left text-xs transition-colors ${
                       policy.selected_insurer_id === ins.id
-                        ? 'border-blue-500 bg-blue-50 font-semibold'
-                        : 'border-gray-200 bg-white'
+                        ? 'border-blue-500 bg-blue-50 ring-1 ring-blue-200'
+                        : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50'
                     }`}
                   >
-                    {ins.name}
-                    <div className="text-gray-400">{ins.code}</div>
-                    {policy.selected_insurer_id === ins.id && (
-                      <span className="mt-1 inline-block text-[10px] font-bold text-blue-600 uppercase">
-                        Assureur agents
+                    <p className="font-bold text-slate-900">{ins.name}</p>
+                    <p className="font-mono text-[10px] text-slate-400">{ins.code}</p>
+                    {policy.selected_insurer_id === ins.id ? (
+                      <span className="mt-2 inline-block text-[10px] font-bold uppercase text-blue-600">
+                        Sélectionné
                       </span>
-                    )}
+                    ) : null}
                   </button>
                 ))}
               </div>
-            )}
-          </div>
+              {autoInsurers.length === 0 ? (
+                <p className="text-xs text-slate-500">Aucun assureur AUTO actif.</p>
+              ) : null}
+            </PageModal>
+          ) : null}
 
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              if (!newInsurerCode.trim() || !newInsurerName.trim()) {
-                toast.error('Veuillez remplir tous les champs')
-                return
-              }
-              if (newInsurerLines.length === 0) {
-                toast.error('Sélectionnez au moins une branche')
-                return
-              }
-              createInsurerMutation.mutate({
-                code: newInsurerCode,
-                name: newInsurerName,
-                product_lines: newInsurerLines,
-              })
-            }}
-            className="p-4 border border-gray-100 rounded-lg bg-gray-50/30 space-y-3"
-          >
-            <h4 className="text-xs font-bold text-gray-600 uppercase tracking-wider">
-              Ajouter un Assureur
-            </h4>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="flex gap-1.5">
-                <Input
-                  placeholder="Code"
-                  value={newInsurerCode}
-                  onChange={(e) => setNewInsurerCode(e.target.value)}
-                  className="h-10 text-xs border-gray-200"
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="shrink-0 h-10 px-2"
-                  title="Générer depuis le nom"
-                  onClick={handleGenerateCode}
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                </Button>
-              </div>
-              <Input
-                placeholder="Nom"
-                value={newInsurerName}
-                onChange={(e) => setNewInsurerName(e.target.value)}
-                className="h-10 text-xs border-gray-200"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">
-                Branches couvertes
-              </p>
-              <ProductLinesCheckboxes value={newInsurerLines} onChange={setNewInsurerLines} />
-            </div>
-            <Button
-              type="submit"
-              size="sm"
-              disabled={createInsurerMutation.isPending}
-              isLoading={createInsurerMutation.isPending}
+          {openModal === 'compliance' ? (
+            <PageModal
+              title="Conformité des devis agents"
+              onClose={() => setOpenModal(null)}
             >
-              <Plus className="h-4 w-4 mr-1" /> Créer
-            </Button>
-          </form>
+              <div className="space-y-3 text-sm">
+                <p
+                  className={`rounded-xl border px-4 py-3 text-xs font-semibold ${
+                    agentsQuoteReady
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                      : 'border-amber-200 bg-amber-50 text-amber-900'
+                  }`}
+                >
+                  {agentsQuoteReady
+                    ? 'Les agents peuvent émettre des devis AUTO avec les grilles actuelles.'
+                    : `Blocage : ${agentsBlockReason}`}
+                </p>
+                <ul className="list-inside list-disc space-y-2 text-xs text-slate-600">
+                  <li>Au moins un assureur AUTO actif</li>
+                  <li>Grille de frais (FeeSchedule) importée pour cet assureur</li>
+                  <li>En mode MANUEL : assureur agents explicitement sélectionné</li>
+                  <li>Tarif Excel RC / catégories importé pour le barème agent</li>
+                </ul>
+              </div>
+            </PageModal>
+          ) : null}
 
-          <div className="space-y-3">
-            {insurers.map((insurer) => {
-              const lines = insurerProductLines(insurer)
-              const hasAuto = insurerSupportsLine(insurer, 'AUTO')
-              const hasOtherBranches = lines.some((l) => l !== 'AUTO')
-              const isEditingLines = editingLinesInsurerId === insurer.id
-              return (
-              <div
-                key={insurer.id}
-                className="p-4 border border-gray-100 rounded-lg bg-white space-y-3"
+          {openModal === 'add-insurer' ? (
+            <PageModal
+              title="Nouvel assureur"
+              description="Créez une compagnie et définissez ses branches."
+              onClose={() => setOpenModal(null)}
+            >
+              <form
+                className="space-y-4"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  if (!newInsurerCode.trim() || !newInsurerName.trim()) {
+                    toast.error('Veuillez remplir tous les champs')
+                    return
+                  }
+                  if (newInsurerLines.length === 0) {
+                    toast.error('Sélectionnez au moins une branche')
+                    return
+                  }
+                  createInsurerMutation.mutate(
+                    {
+                      code: newInsurerCode,
+                      name: newInsurerName,
+                      product_lines: newInsurerLines,
+                    },
+                    {
+                      onSuccess: () => setOpenModal(null),
+                    },
+                  )
+                }}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h5 className="font-bold text-sm text-gray-900">{insurer.name}</h5>
-                      {insurer.is_selected_for_agents && (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700">
-                          Assureur agents
-                        </span>
-                      )}
-                    </div>
-                    <span className="text-xs text-gray-400">{insurer.code}</span>
-                    <div className="flex flex-wrap gap-1 mt-1.5">
-                      {lines.map((line) => (
-                        <span
-                          key={line}
-                          className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600"
-                        >
-                          {line}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                  <button
+                <Input
+                  placeholder="Nom commercial"
+                  value={newInsurerName}
+                  onChange={(e) => setNewInsurerName(e.target.value)}
+                  className="h-10 text-xs"
+                />
+                <div className="flex gap-1.5">
+                  <Input
+                    placeholder="Code interne"
+                    value={newInsurerCode}
+                    onChange={(e) => setNewInsurerCode(e.target.value)}
+                    className="h-10 flex-1 font-mono text-xs"
+                  />
+                  <Button
                     type="button"
-                    onClick={() => toggleInsurerMutation.mutate(insurer)}
-                    className={`px-3 py-1 rounded text-xs font-semibold transition-colors ${
-                      insurer.is_active
-                        ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                        : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                    }`}
+                    variant="outline"
+                    size="sm"
+                    className="h-10 shrink-0 px-2"
+                    onClick={handleGenerateCode}
                   >
-                    {insurer.is_active ? 'Actif' : 'Inactif'}
-                  </button>
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  </Button>
                 </div>
-
-                {isEditingLines ? (
-                  <div className="rounded-lg border border-blue-100 bg-blue-50/40 p-3 space-y-2">
-                    <p className="text-[10px] font-bold text-blue-800 uppercase">Branches</p>
-                    <ProductLinesCheckboxes
-                      value={editingLinesDraft}
-                      onChange={setEditingLinesDraft}
-                    />
-                    <div className="flex gap-2">
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={updateLinesMutation.isPending}
-                        isLoading={updateLinesMutation.isPending}
-                        onClick={() =>
-                          updateLinesMutation.mutate({
-                            ins: insurer,
-                            product_lines: editingLinesDraft,
-                          })
-                        }
-                      >
-                        Enregistrer
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => setEditingLinesInsurerId(null)}
-                      >
-                        Annuler
-                      </Button>
-                    </div>
-                  </div>
-                ) : null}
-
-                <div className="pt-3 border-t border-gray-50 flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="text-xs"
-                    onClick={() => setEditingInsurer(insurer)}
-                  >
-                    <Pencil className="h-3.5 w-3.5 mr-1" /> Éditer frais
+                <ProductLinesCheckboxes
+                  value={newInsurerLines}
+                  onChange={setNewInsurerLines}
+                />
+                <div className="flex justify-end gap-2 pt-2">
+                  <Button type="button" variant="ghost" onClick={() => setOpenModal(null)}>
+                    Annuler
                   </Button>
                   <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="text-xs"
-                    onClick={() => {
-                      setEditingLinesInsurerId(insurer.id)
-                      setEditingLinesDraft(lines)
-                    }}
+                    type="submit"
+                    disabled={createInsurerMutation.isPending}
+                    isLoading={createInsurerMutation.isPending}
                   >
-                    Branches
+                    Créer
                   </Button>
-                  {hasAuto ? (
-                    <>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => generateInsurerTariffExcelTemplate({ code: insurer.code, name: insurer.name })}
-                        className="text-xs bg-emerald-50 border-emerald-300 hover:bg-emerald-100 text-emerald-900 font-extrabold"
-                      >
-                        <Download className="h-3.5 w-3.5 mr-1 text-emerald-700" /> Modèle Excel ({insurer.code})
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        isLoading={
-                          pickingInsurerId === insurer.id || importingInsurerId === insurer.id
-                        }
-                        disabled={
-                          !!pickingInsurerId ||
-                          !!importingInsurerId ||
-                          importTariffMutation.isPending
-                        }
-                        onClick={() => openFilePicker(insurer.id)}
-                        className="text-xs"
-                      >
-                        {pickingInsurerId === insurer.id ? (
-                          <>Ouverture du sélecteur…</>
-                        ) : importingInsurerId === insurer.id ? (
-                          <>Import en cours…</>
-                        ) : (
-                          <>
-                            <Upload className="h-3.5 w-3.5 mr-1" /> Importer Tarif Excel (.xlsx)
-                          </>
-                        )}
-                      </Button>
-                    </>
-                  ) : null}
-                  {hasOtherBranches ? (
-                    <p className="text-[11px] text-slate-500 self-center">
-                      Tarifs hors auto : onglet Santé / Voyage.
-                    </p>
-                  ) : null}
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="text-xs text-red-600 border-red-200 hover:bg-red-50 ml-auto"
-                    disabled={deleteInsurerMutation.isPending}
-                    isLoading={
-                      deleteInsurerMutation.isPending &&
-                      deleteInsurerMutation.variables?.id === insurer.id
-                    }
-                    onClick={() => confirmDeleteInsurer(insurer)}
-                  >
-                    <Trash2 className="h-3.5 w-3.5 mr-1" /> Supprimer
-                  </Button>
-                  {lastImportedInsurerId === insurer.id && lastImportSummary && (
-                    <p className="w-full text-[10px] text-slate-500 break-all leading-relaxed">
-                      {lastImportSummary}
-                    </p>
-                  )}
                 </div>
-              </div>
-              )
-            })}
-            {insurers.length === 0 && (
-              <div className="py-8 text-center text-gray-400">
-                <p className="text-sm">Aucun assureur créé</p>
-              </div>
-            )}
-          </div>
+              </form>
+            </PageModal>
+          ) : null}
 
-          <div className="rounded-xl border border-gray-100 bg-white overflow-hidden">
-            <div className="px-4 py-3 border-b border-gray-50">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-gray-400">
-                Tableau des frais par assureur
-              </h4>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-[11px]">
-                <thead className="bg-slate-50 text-slate-500 uppercase">
-                  <tr>
-                    <th className="py-3 px-3">Assureur</th>
-                    <th className="py-3 px-3">Code</th>
-                    <th className="py-3 px-3">ACC</th>
-                    <th className="py-3 px-3">FC/ASAC</th>
-                    <th className="py-3 px-3">Carte rose</th>
-                    <th className="py-3 px-3">IPT</th>
-                    <th className="py-3 px-3">DR %</th>
-                    <th className="py-3 px-3">TVA %</th>
-                    <th className="py-3 px-3" />
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-50">
-                  {insurers.map((ins) => (
-                    <tr key={ins.id}>
-                      <td className="py-3 px-3 font-semibold text-slate-800">
-                        {ins.name}
-                        {ins.is_selected_for_agents && (
-                          <span className="ml-1 text-[10px] text-blue-600">agents</span>
-                        )}
-                      </td>
-                      <td className="py-3 px-3 text-slate-500">{ins.code}</td>
-                      <td className="py-3 px-3 font-mono">{formatMoney(ins.fees?.acc_amount)}</td>
-                      <td className="py-3 px-3 font-mono">{formatMoney(ins.fees?.fc_amount)}</td>
-                      <td className="py-3 px-3 font-mono">{formatMoney(ins.fees?.cr_amount)}</td>
-                      <td className="py-3 px-3 font-mono">{formatMoney(ins.fees?.ipt_amount)}</td>
-                      <td className="py-3 px-3 font-mono">{formatPct(ins.fees?.dr_rate)}</td>
-                      <td className="py-3 px-3 font-mono">{formatPct(ins.fees?.tva_rate)}</td>
-                      <td className="py-3 px-3 text-right">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => setEditingInsurer(ins)}
-                        >
-                          <Pencil className="h-3.5 w-3.5 text-blue-600" />
-                        </Button>
-                      </td>
+          {openModal === 'fees-chart' ? (
+            <PageModal
+              title="Comparatif des montants fixes"
+              description="ACC, FC/ASAC et carte rose par assureur actif."
+              onClose={() => setOpenModal(null)}
+              wide
+            >
+              <InsurerFeesComparisonChart items={insurers} />
+            </PageModal>
+          ) : null}
+
+          {openModal === 'fees-table' ? (
+            <PageModal
+              title="Grille complète des frais"
+              description="Édition rapide des montants et taux par assureur."
+              onClose={() => setOpenModal(null)}
+              wide
+            >
+              <div className="overflow-x-auto rounded-xl border border-slate-100">
+                <table className="w-full min-w-[640px] text-left text-[11px]">
+                  <thead className="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    <tr>
+                      <th className="py-2.5 px-3">Assureur</th>
+                      <th className="py-2.5 px-2">ACC</th>
+                      <th className="py-2.5 px-2">FC</th>
+                      <th className="py-2.5 px-2">CR</th>
+                      <th className="py-2.5 px-2">IPT</th>
+                      <th className="py-2.5 px-2">DR %</th>
+                      <th className="py-2.5 px-2">TVA %</th>
+                      <th className="py-2.5 px-2" />
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-gray-100 bg-white p-4 space-y-3">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-gray-400">
-              Comparaison entre assureurs (ACC / FC / Carte rose)
-            </h4>
-            <FeesComparisonChart items={insurers} />
-          </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-50">
+                    {insurers.map((ins) => (
+                      <tr key={ins.id} className="hover:bg-slate-50/80">
+                        <td className="py-2.5 px-3">
+                          <p className="font-semibold text-slate-800">{ins.name}</p>
+                          <p className="font-mono text-[10px] text-slate-400">{ins.code}</p>
+                        </td>
+                        <td className="py-2.5 px-2 font-mono tabular-nums">
+                          {formatMoney(ins.fees?.acc_amount)}
+                        </td>
+                        <td className="py-2.5 px-2 font-mono tabular-nums">
+                          {formatMoney(ins.fees?.fc_amount)}
+                        </td>
+                        <td className="py-2.5 px-2 font-mono tabular-nums">
+                          {formatMoney(ins.fees?.cr_amount)}
+                        </td>
+                        <td className="py-2.5 px-2 font-mono tabular-nums">
+                          {formatMoney(ins.fees?.ipt_amount)}
+                        </td>
+                        <td className="py-2.5 px-2 font-mono tabular-nums">
+                          {formatPct(ins.fees?.dr_rate)}
+                        </td>
+                        <td className="py-2.5 px-2 font-mono tabular-nums">
+                          {formatPct(ins.fees?.tva_rate)}
+                        </td>
+                        <td className="py-2.5 px-2 text-right">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => {
+                              setEditingInsurer(ins)
+                              setOpenModal(null)
+                            }}
+                          >
+                            <Pencil className="h-3.5 w-3.5 text-blue-600" />
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </PageModal>
+          ) : null}
         </>
       )}
     </div>

@@ -5,31 +5,27 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import SearchableSelect from '@/components/ui/searchable-select'
 import { Input } from '@/components/ui/input'
-import { Card, CardContent } from '@/components/ui/card'
 import { toast } from 'sonner'
-import { Loader2, Plus, Trash2 } from 'lucide-react'
+import { Loader2, Trash2 } from 'lucide-react'
 import { commissionRatesApi, asList, type CommissionRateRule } from '@/lib/api/mobi-assur'
-import { useTranslations } from 'next-intl'
+import { ConfigFormModal, ConfigListHeader } from '@/components/dashboard/ConfigSection'
 
 const labelClass = 'text-[10px] font-bold text-gray-500 uppercase tracking-wider block'
-const selectClass =
-  'flex h-10 w-full rounded-xl border border-gray-200 bg-white px-4 py-2 text-xs transition-colors focus-visible:outline-none'
-const thClass = 'pb-4 text-xs font-bold text-gray-400 uppercase tracking-wider'
-const trClass = 'border-b border-gray-50 last:border-0 hover:bg-gray-50/40 transition-colors'
+
+const EMPTY_FORM = {
+  applies_to: 'CONTRACT',
+  product_type: '*',
+  product_line: '*',
+  subscription_type: '',
+  rate_mode: 'PERCENT',
+  rate_value: '0.10',
+  label: '',
+}
 
 export function CommissionRatesPanel() {
-  const t = useTranslations('commissions')
   const queryClient = useQueryClient()
-  const [showForm, setShowForm] = useState(false)
-  const [form, setForm] = useState({
-    applies_to: 'CONTRACT',
-    product_type: '*',
-    product_line: '*',
-    subscription_type: '',
-    rate_mode: 'PERCENT',
-    rate_value: '0.10',
-    label: '',
-  })
+  const [addOpen, setAddOpen] = useState(false)
+  const [form, setForm] = useState(EMPTY_FORM)
 
   const { data, isLoading } = useQuery({
     queryKey: ['commission-rates'],
@@ -43,11 +39,11 @@ export function CommissionRatesPanel() {
         rateValue = rateValue / 100
       }
       return commissionRatesApi.create({
-        applies_to: form.applies_to as any,
+        applies_to: form.applies_to as 'CONTRACT' | 'PROSPECT' | 'CLIENT',
         product_type: form.product_type || '*',
         product_line: form.product_line || '*',
         subscription_type: form.subscription_type || null,
-        rate_mode: form.rate_mode as any,
+        rate_mode: form.rate_mode as 'PERCENT' | 'FIXED',
         rate_value: rateValue,
         label: form.label || null,
         is_active: true,
@@ -55,41 +51,106 @@ export function CommissionRatesPanel() {
     },
     onSuccess: () => {
       toast.success('Règle de commission créée')
-      setShowForm(false)
+      setAddOpen(false)
+      setForm(EMPTY_FORM)
       queryClient.invalidateQueries({ queryKey: ['commission-rates'] })
     },
-    onError: (e: any) => toast.error(e?.message || 'Erreur'),
+    onError: (e: Error) => toast.error(e?.message || 'Erreur'),
+  })
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => commissionRatesApi.delete(id),
+    onSuccess: () => {
+      toast.success('Règle supprimée')
+      queryClient.invalidateQueries({ queryKey: ['commission-rates'] })
+    },
+    onError: (e: Error) => toast.error(e?.message || 'Erreur'),
   })
 
   const rules = asList<CommissionRateRule>(data)
 
-  return (
-    <div className="space-y-6">
-      <div className="flex justify-between items-center">
-        <div>
-          <h3 className="text-base font-bold text-gray-950">{t('title')}</h3>
-          <p className="text-xs text-gray-500 mt-1">
-            {t('hint')}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => setShowForm((v) => !v)}
-          className="flex items-center gap-2 px-5 py-3 text-sm font-semibold bg-blue-600 hover:bg-blue-500 text-white rounded-xl active:scale-95 transition-all shadow-md shadow-blue-500/10 cursor-pointer border-0"
-        >
-          <Plus className="h-4 w-4" />
-          Nouvelle règle
-        </button>
-      </div>
+  const closeAdd = () => {
+    setAddOpen(false)
+    setForm(EMPTY_FORM)
+  }
 
-      {showForm && (
-        <Card className="bg-white/95 backdrop-blur-xl border-slate-200/80 shadow-xs rounded-2xl max-w-3xl">
-          <CardContent className="pt-6">
-            <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider border-b border-slate-100 pb-2 mb-4">
-              Ajouter une règle
-            </h4>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              <div className="space-y-1">
+  return (
+    <div className="space-y-4">
+      <ConfigListHeader
+        countLabel={`${rules.length} règle${rules.length !== 1 ? 's' : ''} de commission`}
+        onAdd={() => setAddOpen(true)}
+      />
+
+      {isLoading ? (
+        <div className="py-12 text-center text-slate-400">
+          <Loader2 className="mx-auto mb-3 h-8 w-8 animate-spin text-blue-500" />
+        </div>
+      ) : rules.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-slate-200 py-12 text-center">
+          <p className="text-sm font-semibold text-slate-600">Aucune règle de commission</p>
+          <p className="mt-1 text-xs text-slate-500">Cliquez sur Ajouter pour en créer une.</p>
+        </div>
+      ) : (
+        <div className="overflow-x-auto rounded-xl border border-slate-100">
+          <table className="w-full text-left text-sm">
+            <thead>
+              <tr className="border-b border-slate-100 bg-slate-50/80 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                <th className="px-3 py-3">Libellé</th>
+                <th className="px-3 py-3">Appliqué à</th>
+                <th className="px-3 py-3">Produit</th>
+                <th className="px-3 py-3">Mode</th>
+                <th className="px-3 py-3">Valeur</th>
+                <th className="px-3 py-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {rules.map((r) => (
+                <tr key={r.id} className="hover:bg-slate-50/70">
+                  <td className="px-3 py-3.5 text-sm font-bold text-slate-900">{r.label || '—'}</td>
+                  <td className="px-3 py-3.5 text-xs font-medium text-slate-600">{r.applies_to}</td>
+                  <td className="px-3 py-3.5 text-xs font-medium text-slate-600">
+                    {r.product_type} / {r.product_line}
+                    {r.subscription_type ? ` / ${r.subscription_type}` : ''}
+                  </td>
+                  <td className="px-3 py-3.5 text-xs font-semibold text-slate-700">{r.rate_mode}</td>
+                  <td className="px-3 py-3.5 text-sm font-extrabold text-slate-900">
+                    {r.rate_mode === 'PERCENT'
+                      ? `${(Number(r.rate_value) * 100).toFixed(2)} %`
+                      : `${Number(r.rate_value).toLocaleString('fr-FR')} FCFA`}
+                  </td>
+                  <td className="px-3 py-3.5 text-right">
+                    <button
+                      type="button"
+                      className="inline-flex rounded-xl border-0 bg-rose-50 p-2 text-rose-600 transition-all hover:bg-rose-100"
+                      onClick={() => deleteMutation.mutate(r.id)}
+                      disabled={deleteMutation.isPending}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {addOpen ? (
+        <ConfigFormModal
+          wide
+          title="Nouvelle règle de commission"
+          description="Définissez le périmètre, le mode et la valeur de la règle."
+          onClose={closeAdd}
+        >
+          <form
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault()
+              createMutation.mutate()
+            }}
+          >
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
                 <label className={labelClass}>Appliqué à</label>
                 <SearchableSelect
                   value={form.applies_to}
@@ -101,7 +162,7 @@ export function CommissionRatesPanel() {
                   ]}
                 />
               </div>
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <label className={labelClass}>Type produit</label>
                 <SearchableSelect
                   value={form.product_type}
@@ -116,7 +177,7 @@ export function CommissionRatesPanel() {
                   ]}
                 />
               </div>
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <label className={labelClass}>Ligne produit</label>
                 <SearchableSelect
                   value={form.product_line}
@@ -130,16 +191,16 @@ export function CommissionRatesPanel() {
                   ]}
                 />
               </div>
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <label className={labelClass}>Souscription</label>
                 <Input
                   placeholder="Optionnel"
                   value={form.subscription_type}
                   onChange={(e) => setForm({ ...form, subscription_type: e.target.value })}
-                  className="h-10 text-xs border-slate-200"
+                  className="h-10 text-sm"
                 />
               </div>
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <label className={labelClass}>Mode</label>
                 <SearchableSelect
                   value={form.rate_mode}
@@ -150,7 +211,7 @@ export function CommissionRatesPanel() {
                   ]}
                 />
               </div>
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <label className={labelClass}>Valeur</label>
                 <Input
                   type="number"
@@ -158,94 +219,30 @@ export function CommissionRatesPanel() {
                   placeholder={form.rate_mode === 'PERCENT' ? '0.10 ou 10' : 'Montant FCFA'}
                   value={form.rate_value}
                   onChange={(e) => setForm({ ...form, rate_value: e.target.value })}
-                  className="h-10 text-xs border-slate-200"
+                  className="h-10 text-sm"
                 />
               </div>
-              <div className="space-y-1 sm:col-span-2 lg:col-span-3">
+              <div className="space-y-1.5 sm:col-span-2">
                 <label className={labelClass}>Libellé</label>
                 <Input
                   value={form.label}
                   onChange={(e) => setForm({ ...form, label: e.target.value })}
-                  className="h-10 text-xs border-slate-200"
+                  className="h-10 text-sm"
+                  placeholder="ex. Commission AUTO standard"
                 />
               </div>
             </div>
-            <div className="flex gap-2 justify-end pt-4">
-              <Button type="button" variant="ghost" onClick={() => setShowForm(false)}>
+            <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
+              <Button type="button" variant="ghost" onClick={closeAdd}>
                 Annuler
               </Button>
-              <Button
-                type="button"
-                variant="primary"
-                className="text-white shadow-xs"
-                isLoading={createMutation.isPending}
-                onClick={() => createMutation.mutate()}
-              >
-                Ajouter
+              <Button type="submit" disabled={createMutation.isPending} isLoading={createMutation.isPending}>
+                Créer
               </Button>
             </div>
-          </CardContent>
-        </Card>
-      )}
-
-      <div className="bg-white/95 backdrop-blur-xl rounded-2xl border border-slate-200/80 shadow-xs p-6">
-        {isLoading ? (
-          <div className="py-16 text-center text-slate-400">
-            <Loader2 className="h-8 w-8 animate-spin mx-auto text-blue-500 mb-3" />
-          </div>
-        ) : rules.length === 0 ? (
-          <div className="py-16 text-center text-slate-400">
-            <p className="text-sm font-semibold">Aucune règle de commission</p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-slate-100 bg-slate-50/80 text-[11px]">
-                  <th className="py-3 px-3 font-bold text-slate-500 uppercase tracking-wider">Libellé</th>
-                  <th className="py-3 px-3 font-bold text-slate-500 uppercase tracking-wider">Appliqué à</th>
-                  <th className="py-3 px-3 font-bold text-slate-500 uppercase tracking-wider">Produit</th>
-                  <th className="py-3 px-3 font-bold text-slate-500 uppercase tracking-wider">Mode</th>
-                  <th className="py-3 px-3 font-bold text-slate-500 uppercase tracking-wider">Valeur</th>
-                  <th className="py-3 px-3 font-bold text-slate-500 uppercase tracking-wider text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {rules.map((r) => (
-                  <tr key={r.id} className="hover:bg-slate-50/70 transition-colors">
-                    <td className="py-3.5 px-3 font-bold text-sm text-slate-900">{r.label || '—'}</td>
-                    <td className="py-3.5 px-3 text-xs text-slate-600 font-medium">{r.applies_to}</td>
-                    <td className="py-3.5 px-3 text-xs text-slate-600 font-medium">
-                      {r.product_type} / {r.product_line}
-                      {r.subscription_type ? ` / ${r.subscription_type}` : ''}
-                    </td>
-                    <td className="py-3.5 px-3 text-xs font-semibold text-slate-700">{r.rate_mode}</td>
-                    <td className="py-3.5 px-3 font-extrabold text-sm text-slate-900">
-                      {r.rate_mode === 'PERCENT'
-                        ? `${(Number(r.rate_value) * 100).toFixed(2)} %`
-                        : `${Number(r.rate_value).toLocaleString('fr-FR')} FCFA`}
-                    </td>
-                    <td className="py-3.5 px-3 text-right">
-                      <button
-                        type="button"
-                        className="p-2 rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-100 transition-all cursor-pointer border-0 inline-flex"
-                        onClick={() =>
-                          commissionRatesApi.delete(r.id).then(() => {
-                            toast.success('Règle supprimée')
-                            queryClient.invalidateQueries({ queryKey: ['commission-rates'] })
-                          })
-                        }
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+          </form>
+        </ConfigFormModal>
+      ) : null}
     </div>
   )
 }

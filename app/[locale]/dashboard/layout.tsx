@@ -1,5 +1,6 @@
 'use client'
 
+import { Suspense } from 'react'
 import { useAuth } from '@/lib/hooks/use-auth'
 import Sidebar from '@/components/dashboard/Sidebar'
 import { SupportSseListener } from '@/components/dashboard/SupportSseListener'
@@ -22,7 +23,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="flex h-dvh min-h-0 overflow-hidden bg-slate-50">
-      <Sidebar />
+      <Suspense fallback={null}>
+        <Sidebar />
+      </Suspense>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <SupportSseListener />
         <IdleSessionGuard />
