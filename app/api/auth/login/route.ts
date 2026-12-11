@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { backendUrl } from '@/lib/auth/backend'
+import { loginFailureMessage } from '@/lib/auth/backend-errors'
 import { isRole, PORTAL_ROLES } from '@/lib/auth/roles'
 import {
   SESSION_COOKIE,
@@ -34,7 +35,13 @@ export async function POST(request: Request) {
       cache: 'no-store',
     })
     const payload = await backend.json().catch(() => null)
-    if (!backend.ok) return NextResponse.json(payload ?? { detail: 'Connexion refusée' }, { status: backend.status })
+    if (!backend.ok) {
+      const detail = loginFailureMessage(backend.status, payload)
+      console.error('[auth/login] backend error', backend.status, payload)
+      const clientStatus =
+        backend.status >= 500 && backend.status < 600 ? 502 : backend.status
+      return NextResponse.json({ detail, backend_status: backend.status }, { status: clientStatus })
+    }
 
     const data = (payload?.data ?? payload) as BackendLogin
     if (

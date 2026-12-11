@@ -255,7 +255,7 @@ function NewContractFormContent() {
   const busy = loadingClients || loadingVehicles || loadingBootstrap || quoteMutation.isPending || createMutation.isPending
 
   return (
-    <div className="flex min-h-screen flex-1 flex-col bg-slate-50/60">
+    <div className="flex min-h-0 h-full flex-1 flex-col bg-slate-50/60">
       <Header title="Nouveau contrat" subtitle="Tarification automobile guidée par le backend" />
       <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-8">
         <Breadcrumb items={[{ label: 'Contrats', href: '/dashboard/contracts' }, { label: 'Nouveau contrat' }]} />
@@ -409,7 +409,7 @@ function NewContractFormContent() {
 
 export default function NewContractPage() {
   return (
-    <Suspense fallback={<div className="flex min-h-screen items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-blue-600" /></div>}>
+    <Suspense fallback={<div className="flex min-h-0 h-full items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-blue-600" /></div>}>
       <NewContractFormContent />
     </Suspense>
   )

@@ -239,8 +239,9 @@ export default function QuoteDetailsAndGuarantees({
               <ShieldAlert className="h-4 w-4" />
             </div>
             <div>
-              <h5 className="text-xs font-extrabold text-amber-950 flex items-center gap-1.5">
-                🛡 Bien comprendre votre garantie RC
+              <h5 className="flex items-center gap-1.5 text-xs font-extrabold text-amber-950">
+                <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-amber-800" strokeWidth={1.75} />
+                Bien comprendre votre garantie RC
               </h5>
               <p className="text-[11px] font-medium text-amber-800/90">
                 Qu'est-ce que l'assurance au tiers ? Ce qui est couvert & non couvert

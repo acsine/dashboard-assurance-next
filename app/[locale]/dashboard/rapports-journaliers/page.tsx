@@ -125,7 +125,7 @@ export default function DailyReportsPage() {
 
   return (
     <RoleGuard permission="agency:read">
-      <div className="flex min-h-screen flex-col gap-6 bg-slate-50/50 p-6 md:p-8">
+      <div className="flex min-h-0 h-full flex-col gap-6 bg-slate-50/50 p-6 md:p-8">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <Header title={t('title')} subtitle={t('subtitle')} />
           <Button

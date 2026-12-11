@@ -40,6 +40,7 @@ import {
   Calendar,
   Filter,
   AlertTriangle,
+  Info,
 } from 'lucide-react'
 import ExportProspectsModal from '@/components/dashboard/ExportProspectsModal'
 import { RoleGuard } from '@/components/auth/RoleGuard'
@@ -289,8 +290,10 @@ function ConversionReviewPanel({
         <InfoRow label="Statut" value={prospect?.status || 'EN_ATTENTE_VALIDATION'} />
         {prospect?.client_id && (
           <div className="p-2.5 bg-blue-50 border border-blue-200/80 rounded-lg text-[11px] text-blue-900 flex items-start gap-2">
-            <span className="font-bold">ℹ️ Note :</span>
-            <span>Ce prospect est déjà identifié comme client dans le système. La validation lui rattachera son nouveau véhicule et son contrat sans doublon.</span>
+            <Info className="h-3.5 w-3.5 shrink-0 mt-0.5" strokeWidth={1.75} />
+            <span>
+              <span className="font-bold">Note :</span> Ce prospect est déjà identifié comme client dans le système. La validation lui rattachera son nouveau véhicule et son contrat sans doublon.
+            </span>
           </div>
         )}
         {(cniPhoto || permisPhoto) && (
@@ -1058,7 +1061,7 @@ export default function ProspectsPage() {
   }
 
   return (
-    <div className="flex flex-col gap-8 p-6 md:p-8 bg-slate-50/50 min-h-screen">
+    <div className="flex flex-col gap-8 p-6 md:p-8 bg-slate-50/50 min-h-0 h-full">
       <Header
         title={t('title')}
         subtitle={t('subtitle')}

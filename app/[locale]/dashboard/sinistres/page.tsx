@@ -15,7 +15,6 @@ import {
   FileText, 
   CheckCircle2, 
   Clock, 
-  Send, 
   FileSpreadsheet,
   UserCheck,
   MapPin,
@@ -37,7 +36,13 @@ import {
 } from 'lucide-react'
 import { asList, sinistresApi, type SinistreItem, proxiedAssetUrl } from '@/lib/api/mobi-assur'
 import ExcelImportModal from '@/components/excel/ExcelImportModal'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
+import {
+  expertMandatePath,
+  expertMandateUrl,
+  pickMagicToken,
+} from '@/lib/expert/expert-portal-url'
+import { formatSinistreTimelineNote } from '@/lib/sinistres/format-timeline-note'
 
 const SinistreMapPreview = dynamic(
   () => import('@/components/dashboard/SinistreMapPreview'),
@@ -59,6 +64,7 @@ const STATUSES = [
   'EXPERTISE_MANDATEE',
   'RAPPORT_DEPOSE',
   'OFFRE_ET_QUITTANCE',
+  'QUITTANCE_SIGNEE',
   'REGLE_ET_CLOTURE',
   'COMPLEMENT',
   'REJETE',
@@ -72,7 +78,8 @@ const STATUS_CONFIG: Record<string, { label: string; bg: string; text: string; b
   EN_INSTRUCTION: { label: '2. En instruction', bg: 'bg-amber-50', text: 'text-amber-700', border: 'border-amber-200/60' },
   EXPERTISE_MANDATEE: { label: '3. Expertise mandatée', bg: 'bg-purple-50', text: 'text-purple-700', border: 'border-purple-200/60' },
   RAPPORT_DEPOSE: { label: '4. Rapport déposé', bg: 'bg-indigo-50', text: 'text-indigo-700', border: 'border-indigo-200/60' },
-  OFFRE_ET_QUITTANCE: { label: '5. Offre & Quittance', bg: 'bg-emerald-50', text: 'text-emerald-700', border: 'border-emerald-200/60' },
+  OFFRE_ET_QUITTANCE: { label: '5. Offre — attente assuré', bg: 'bg-emerald-50', text: 'text-emerald-700', border: 'border-emerald-200/60' },
+  QUITTANCE_SIGNEE: { label: '5b. Quittance signée (mobile)', bg: 'bg-teal-50', text: 'text-teal-800', border: 'border-teal-200/60' },
   REGLE_ET_CLOTURE: { label: '6. Réglé & Clôturé', bg: 'bg-teal-50', text: 'text-teal-700', border: 'border-teal-200/60' },
   COMPLEMENT: { label: 'Complément requis', bg: 'bg-orange-50', text: 'text-orange-700', border: 'border-orange-200/60' },
   VALIDE: { label: 'Validé', bg: 'bg-emerald-50', text: 'text-emerald-700', border: 'border-emerald-200/60' },
@@ -99,13 +106,12 @@ function formatReadableDate(d?: string | null) {
 
 export default function SinistresPage() {
   const t = useTranslations('sinistres')
+  const locale = useLocale()
   const qc = useQueryClient()
   const [statusFilter, setStatusFilter] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [isExcelModalOpen, setIsExcelModalOpen] = useState(false)
   const [selected, setSelected] = useState<SinistreItem | null>(null)
-  const [note, setNote] = useState('')
-  const [newStatus, setNewStatus] = useState('EN_COURS')
   const [activePhotoUrl, setActivePhotoUrl] = useState<string | null>(null)
 
   // Modals CIMA
@@ -119,6 +125,7 @@ export default function SinistresPage() {
   const [isOfferModalOpen, setIsOfferModalOpen] = useState(false)
   const [offerAmount, setOfferAmount] = useState('')
   const [offerNote, setOfferNote] = useState('')
+  const [isSettleModalOpen, setIsSettleModalOpen] = useState(false)
 
   const { data, isLoading } = useQuery({
     queryKey: ['admin-sinistres', statusFilter],
@@ -132,18 +139,6 @@ export default function SinistresPage() {
     enabled: !!selected?.id,
   })
 
-  const updateMut = useMutation({
-    mutationFn: () =>
-      sinistresApi.updateStatus(selected!.id, { status: newStatus, note: note || undefined }),
-    onSuccess: () => {
-      toast.success('Statut du sinistre mis à jour')
-      setNote('')
-      qc.invalidateQueries({ queryKey: ['admin-sinistres'] })
-      qc.invalidateQueries({ queryKey: ['admin-sinistre', selected?.id] })
-    },
-    onError: (e: Error) => toast.error(e.message),
-  })
-
   const mandateMut = useMutation({
     mutationFn: () =>
       sinistresApi.mandateExpert(selected!.id, {
@@ -152,12 +147,26 @@ export default function SinistresPage() {
         expert_email: expertEmail.trim() || undefined,
         note: expertNote.trim() || undefined,
       }),
-    onSuccess: (res) => {
+    onSuccess: async (res) => {
       toast.success('Expert mandaté avec succès')
-      const token = res?.magic_token || selected?.magic_token
-      if (token) {
-        setMagicLinkResult(`${window.location.origin}/expert/${token}`)
+      let magicToken = pickMagicToken(res)
+      if (!magicToken && selected?.id) {
+        try {
+          const fresh = await sinistresApi.get(selected.id)
+          magicToken = pickMagicToken(fresh)
+        } catch {
+          /* ignore */
+        }
+      }
+      if (!magicToken) {
+        magicToken = pickMagicToken(selected)
+      }
+      if (magicToken) {
+        setMagicLinkResult(expertMandateUrl(window.location.origin, locale, magicToken))
       } else {
+        toast.error(
+          'Mandat enregistré, mais le jeton du lien est absent. Rouvrez le dossier et copiez le lien affiché.',
+        )
         setIsMandateModalOpen(false)
       }
       qc.invalidateQueries({ queryKey: ['admin-sinistres'] })
@@ -173,7 +182,9 @@ export default function SinistresPage() {
         note: offerNote.trim() || undefined,
       }),
     onSuccess: () => {
-      toast.success("Proposition d'indemnisation transmise à l'assuré")
+      toast.success(
+        "Offre transmise — l'assuré doit la valider et signer la quittance dans l'application mobile.",
+      )
       setIsOfferModalOpen(false)
       setOfferAmount('')
       setOfferNote('')
@@ -187,6 +198,7 @@ export default function SinistresPage() {
     mutationFn: () => sinistresApi.settle(selected!.id),
     onSuccess: () => {
       toast.success('Sinistre clôturé et règlement confirmé (Code CIMA)')
+      setIsSettleModalOpen(false)
       qc.invalidateQueries({ queryKey: ['admin-sinistres'] })
       qc.invalidateQueries({ queryKey: ['admin-sinistre', selected?.id] })
     },
@@ -221,7 +233,7 @@ export default function SinistresPage() {
   ).length
 
   return (
-    <div className="flex flex-col gap-6 p-6 md:p-8 bg-slate-50 min-h-screen">
+    <div className="flex flex-col gap-6 p-6 md:p-8 bg-slate-50 min-h-0 h-full">
       <Header
         title={t('title')}
         subtitle={t('subtitle')}
@@ -375,7 +387,6 @@ export default function SinistresPage() {
                       key={s.id}
                       onClick={() => {
                         setSelected(s)
-                        setNewStatus(s.status)
                       }}
                       className="hover:bg-slate-50/80 transition-colors cursor-pointer group"
                     >
@@ -446,7 +457,6 @@ export default function SinistresPage() {
                           onClick={(e) => {
                             e.stopPropagation()
                             setSelected(s)
-                            setNewStatus(s.status)
                           }}
                           className="h-8 px-3 text-xs font-bold rounded-xl bg-blue-50/70 border-blue-200 text-blue-700 hover:bg-blue-100 hover:border-blue-300 transition-all inline-flex items-center gap-1.5"
                         >
@@ -535,15 +545,21 @@ export default function SinistresPage() {
                       num: 2,
                       title: "2. Expertise & Chiffrage",
                       desc: "Mandatement expert et rapport",
-                      active: ['EXPERTISE_MANDATEE', 'RAPPORT_DEPOSE', 'OFFRE_ET_QUITTANCE', 'REGLE_ET_CLOTURE'].includes(detail.status),
+                      active: ['EXPERTISE_MANDATEE', 'RAPPORT_DEPOSE', 'OFFRE_ET_QUITTANCE', 'QUITTANCE_SIGNEE', 'REGLE_ET_CLOTURE'].includes(detail.status),
                       current: ['EXPERTISE_MANDATEE', 'RAPPORT_DEPOSE'].includes(detail.status),
                     },
                     {
                       num: 3,
                       title: "3. Quittance d'indemnisation",
-                      desc: "Offre d'accord & signature quittance",
-                      active: ['OFFRE_ET_QUITTANCE', 'REGLE_ET_CLOTURE'].includes(detail.status),
-                      current: detail.status === 'OFFRE_ET_QUITTANCE',
+                      desc: detail.quittance_signee_at
+                        ? 'Quittance signée via l’app mobile'
+                        : "Offre envoyée — attente signature assuré",
+                      active: ['OFFRE_ET_QUITTANCE', 'QUITTANCE_SIGNEE', 'REGLE_ET_CLOTURE'].includes(detail.status),
+                      current:
+                        detail.status === 'OFFRE_ET_QUITTANCE' && !detail.quittance_signee_at
+                          ? true
+                          : detail.status === 'QUITTANCE_SIGNEE' ||
+                            (detail.status === 'OFFRE_ET_QUITTANCE' && !!detail.quittance_signee_at),
                     },
                     {
                       num: 4,
@@ -647,21 +663,34 @@ export default function SinistresPage() {
                   Faire une offre d'indemnisation
                 </Button>
 
-                {detail.status === 'OFFRE_ET_QUITTANCE' && (
-                  <Button
-                    type="button"
-                    disabled={settleMut.isPending}
-                    onClick={() => {
-                      if (confirm("Confirmez-vous le règlement et la clôture définitive de ce dossier CIMA ?")) {
-                        settleMut.mutate()
-                      }
-                    }}
-                    className="h-8 px-3 text-xs font-bold rounded-xl bg-teal-600 hover:bg-teal-700 text-white flex items-center gap-1.5 shadow-2xs cursor-pointer border-0"
-                  >
-                    {settleMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCheck className="h-3.5 w-3.5" />}
-                    Régler & Clôturer
-                  </Button>
-                )}
+                {(detail.status === 'OFFRE_ET_QUITTANCE' || detail.status === 'QUITTANCE_SIGNEE') &&
+                  detail.offre_indemnisation != null && (
+                    <>
+                      {!detail.quittance_signee_at ? (
+                        <span
+                          className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 text-xs font-bold text-amber-900"
+                          title="L'assuré doit signer la quittance dans l'application Mobi-Assur"
+                        >
+                          <Clock className="h-3.5 w-3.5 shrink-0" />
+                          Attente validation assuré (app mobile)
+                        </span>
+                      ) : (
+                        <Button
+                          type="button"
+                          disabled={settleMut.isPending}
+                          onClick={() => setIsSettleModalOpen(true)}
+                          className="h-8 px-3 text-xs font-bold rounded-xl bg-teal-600 hover:bg-teal-700 text-white flex items-center gap-1.5 shadow-2xs cursor-pointer border-0"
+                        >
+                          {settleMut.isPending ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <CheckCheck className="h-3.5 w-3.5" />
+                          )}
+                          Régler & Clôturer
+                        </Button>
+                      )}
+                    </>
+                  )}
 
                 {/* WhatsApp Assuré */}
                 {Boolean((detail as any).client_phone || (detail as any).client?.phone || (selected as any)?.client_phone) && (
@@ -681,38 +710,65 @@ export default function SinistresPage() {
 
               {/* Expert Info & Magic Link if active */}
               {detail.expert_name && (
-                <div className="p-4 rounded-xl bg-purple-50/50 border border-purple-200/80 space-y-2">
+                <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-4">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-purple-900 flex items-center gap-1.5">
-                      <UserCheck className="h-4 w-4 text-purple-600" />
-                      Expert Automobile Mandaté : {detail.expert_name}
+                    <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+                      <UserCheck className="h-4 w-4 text-[#1b365d]" strokeWidth={1.75} />
+                      Expert mandaté : {detail.expert_name}
                     </span>
                     {detail.expert_phone && (
-                      <span className="text-xs font-medium text-purple-700">Tél : {detail.expert_phone}</span>
+                      <span className="text-xs font-medium text-slate-600">Tél : {detail.expert_phone}</span>
                     )}
                   </div>
                   {detail.magic_token && (
-                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-purple-200/60">
-                      <p className="text-[11px] text-purple-800 font-medium truncate">
-                        Magic Link Expert (72h) : {typeof window !== 'undefined' ? `${window.location.origin}/expert/${detail.magic_token}` : `/expert/${detail.magic_token}`}
+                    <div className="flex items-center justify-between gap-2 border-t border-slate-200 pt-2">
+                      <p className="truncate text-[11px] font-medium text-slate-600">
+                        Lien expertise (72 h) :{' '}
+                        {typeof window !== 'undefined'
+                          ? expertMandateUrl(window.location.origin, locale, detail.magic_token)
+                          : expertMandatePath(locale, detail.magic_token)}
                       </p>
-                      <div className="flex items-center gap-1 shrink-0">
+                      <div className="flex shrink-0 items-center gap-1">
                         <Button
                           type="button"
                           size="sm"
                           variant="outline"
                           onClick={() => {
-                            const link = `${window.location.origin}/expert/${detail.magic_token}`
+                            const link = expertMandateUrl(
+                              window.location.origin,
+                              locale,
+                              detail.magic_token!,
+                            )
                             navigator.clipboard.writeText(link)
                             toast.success('Lien copié dans le presse-papier')
                           }}
-                          className="h-7 px-2 text-[10px] bg-white border-purple-200 text-purple-800 hover:bg-purple-100"
+                          className="h-7 border-slate-200 bg-white px-2 text-[10px] text-slate-800 hover:bg-slate-100"
                         >
-                          <Copy className="h-3 w-3 mr-1" /> Copier
+                          <Copy className="mr-1 h-3 w-3" strokeWidth={1.75} /> Copier
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 border-slate-200 bg-white px-2 text-[10px]"
+                          asChild
+                        >
+                          <a
+                            href={expertMandateUrl(
+                              window.location.origin,
+                              locale,
+                              detail.magic_token,
+                            )}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            <ExternalLink className="mr-1 h-3 w-3" strokeWidth={1.75} />
+                            Ouvrir
+                          </a>
                         </Button>
                         {detail.expert_phone && (
                           <a
-                            href={`https://wa.me/${detail.expert_phone.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(`Bonjour ${detail.expert_name}, voici votre lien d'accès sécurisé pour l'expertise du sinistre ${detail.reference} : ${window.location.origin}/expert/${detail.magic_token}`)}`}
+                            href={`https://wa.me/${detail.expert_phone.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(`Bonjour ${detail.expert_name}, voici votre lien d'accès sécurisé pour l'expertise du sinistre ${detail.reference} : ${expertMandateUrl(window.location.origin, locale, detail.magic_token)}`)}`}
                             target="_blank"
                             rel="noreferrer"
                             className="inline-flex items-center h-7 px-2 text-[10px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg shadow-2xs"
@@ -752,6 +808,60 @@ export default function SinistresPage() {
                       )}
                     </div>
                   )}
+                </div>
+              )}
+
+              {detail.expert_report && (
+                <div className="space-y-2">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                    Synthèse du rapport d&apos;expertise
+                  </h4>
+                  <div className="space-y-2 rounded-xl border border-indigo-200/70 bg-indigo-50/40 p-4 text-sm">
+                    <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      {detail.expert_report.expert_name && (
+                        <div>
+                          <dt className="text-[10px] font-bold uppercase tracking-wider text-indigo-800/80">
+                            Expert
+                          </dt>
+                          <dd className="font-semibold text-slate-900">{detail.expert_report.expert_name}</dd>
+                          {detail.expert_report.expert_cabinet ? (
+                            <dd className="text-xs text-slate-600">{detail.expert_report.expert_cabinet}</dd>
+                          ) : null}
+                        </div>
+                      )}
+                      {detail.expert_report.point_choc && (
+                        <div>
+                          <dt className="text-[10px] font-bold uppercase tracking-wider text-indigo-800/80">
+                            Point de choc
+                          </dt>
+                          <dd className="text-slate-800">{detail.expert_report.point_choc}</dd>
+                        </div>
+                      )}
+                      <div>
+                        <dt className="text-[10px] font-bold uppercase tracking-wider text-indigo-800/80">
+                          Lignes de chiffrage
+                        </dt>
+                        <dd className="text-slate-800">{detail.expert_report.line_items_count ?? 0}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-[10px] font-bold uppercase tracking-wider text-indigo-800/80">
+                          Verdict technique
+                        </dt>
+                        <dd className="font-medium text-slate-900">
+                          {detail.expert_report.reparable === true
+                            ? 'Véhicule réparable'
+                            : detail.expert_report.reparable === false
+                              ? 'Perte totale / irréparable'
+                              : 'Non renseigné'}
+                        </dd>
+                      </div>
+                    </dl>
+                    {detail.expert_report.observations ? (
+                      <p className="border-t border-indigo-200/60 pt-3 text-xs leading-relaxed text-slate-700">
+                        {detail.expert_report.observations}
+                      </p>
+                    ) : null}
+                  </div>
                 </div>
               )}
 
@@ -832,7 +942,9 @@ export default function SinistresPage() {
                         <span className="text-slate-400">→</span>
                         <span className="text-blue-700 font-bold">{t.to_status}</span>
                       </div>
-                      {t.note && <p className="text-slate-600 font-medium">{t.note}</p>}
+                      {t.note ? (
+                        <p className="text-slate-600 font-medium">{formatSinistreTimelineNote(t.note)}</p>
+                      ) : null}
                       <p className="text-[10px] text-slate-400">{formatReadableDate(t.changed_at)}</p>
                     </div>
                   ))}
@@ -869,52 +981,21 @@ export default function SinistresPage() {
                 </div>
               </div>
 
-              {/* Action Form */}
-              <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-2xs space-y-4">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-900 flex items-center gap-2">
-                  <Send className="h-3.5 w-3.5 text-blue-600" />
-                  Mettre à jour le statut du dossier
+              {/* Statut piloté par le workflow CIMA (pas de changement manuel) */}
+              <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+                <h4 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-900">
+                  <Activity className="h-3.5 w-3.5 text-blue-600" />
+                  Statut du dossier
                 </h4>
-
-                <div className="space-y-3">
-                  <div>
-                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Nouveau Statut</label>
-                    <SearchableSelect
-                      value={newStatus}
-                      onChange={(val) => setNewStatus(val)}
-                      options={STATUSES.map((s) => ({
-                        value: s,
-                        label: STATUS_CONFIG[s]?.label || s,
-                      }))}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-semibold text-slate-700 mb-1 block">
-                      Motif / Note d'instruction
-                    </label>
-                    <Input
-                      placeholder="Ex: Pièce d'expertise validée, complément demandé..."
-                      value={note}
-                      onChange={(e) => setNote(e.target.value)}
-                      className="bg-white"
-                    />
-                  </div>
-
-                  <Button
-                    variant="primary"
-                    className="w-full mt-2 shadow-sm font-bold"
-                    disabled={updateMut.isPending}
-                    onClick={() => updateMut.mutate()}
-                  >
-                    {updateMut.isPending ? (
-                      <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                    ) : (
-                      <CheckCircle2 className="h-4 w-4 mr-2" />
-                    )}
-                    Enregistrer la mise à jour
-                  </Button>
-                </div>
+                <p className="text-sm font-semibold text-slate-900">
+                  {(STATUS_CONFIG[detail.status] || STATUS_CONFIG.DECLARE).label}
+                  <span className="ml-2 font-mono text-[10px] font-normal text-slate-400">{detail.status}</span>
+                </p>
+                <p className="text-xs leading-relaxed text-slate-500">
+                  Le statut évolue uniquement via les actions du workflow : mandat expert, rapport déposé, offre
+                  d&apos;indemnisation, signature de la quittance par l&apos;assuré (application mobile), puis règlement
+                  et clôture. La sélection manuelle d&apos;un statut n&apos;est pas autorisée.
+                </p>
               </div>
             </div>
 
@@ -946,9 +1027,9 @@ export default function SinistresPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
           <div className="bg-white rounded-2xl p-6 max-w-md w-full shadow-xl space-y-4 border border-slate-200">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <UserCheck className="h-4 w-4 text-purple-600" />
-                Mandater un Expert Automobile
+              <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                <UserCheck className="h-4 w-4 text-[#1b365d]" strokeWidth={1.75} />
+                Mandater un expert automobile
               </h3>
               <button
                 type="button"
@@ -956,44 +1037,53 @@ export default function SinistresPage() {
                   setIsMandateModalOpen(false)
                   setMagicLinkResult(null)
                 }}
-                className="text-slate-400 hover:text-slate-600 text-lg font-bold"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                aria-label="Fermer"
               >
-                ×
+                <X className="h-4 w-4" strokeWidth={1.75} />
               </button>
             </div>
 
             {magicLinkResult ? (
               <div className="space-y-4">
-                <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 space-y-2">
-                  <p className="font-bold flex items-center gap-1.5">
-                    <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                    Expert mandaté avec succès !
+                <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-800">
+                  <p className="flex items-center gap-1.5 font-semibold text-slate-900">
+                    <CheckCircle2 className="h-4 w-4 text-[#1b365d]" strokeWidth={1.75} />
+                    Expert mandaté
                   </p>
-                  <p>Voici le lien sécurisé (validité 72h) à transmettre à l'expert :</p>
-                  <div className="p-2.5 rounded-lg bg-white border border-emerald-300 font-mono text-[11px] break-all select-all">
+                  <p className="text-slate-600">
+                    Lien sécurisé (72 h) — ouvrez-le dans un onglet privé pour vérifier avant envoi :
+                  </p>
+                  <div className="select-all break-all rounded-lg border border-slate-200 bg-white p-2.5 font-mono text-[11px]">
                     {magicLinkResult}
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Button
                     type="button"
                     onClick={() => {
                       navigator.clipboard.writeText(magicLinkResult)
                       toast.success('Lien copié dans le presse-papier')
                     }}
-                    className="flex-1 bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold rounded-xl"
+                    className="flex-1 rounded-xl bg-[#1b365d] text-xs font-semibold text-white hover:bg-[#152a4a]"
                   >
-                    <Copy className="h-3.5 w-3.5 mr-1" /> Copier le lien
+                    <Copy className="mr-1 h-3.5 w-3.5" strokeWidth={1.75} /> Copier
+                  </Button>
+                  <Button type="button" variant="outline" className="flex-1 rounded-xl text-xs" asChild>
+                    <a href={magicLinkResult} target="_blank" rel="noreferrer">
+                      <ExternalLink className="mr-1 h-3.5 w-3.5" strokeWidth={1.75} />
+                      Tester le lien
+                    </a>
                   </Button>
                   {expertPhone && (
                     <a
                       href={`https://wa.me/${expertPhone.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(`Bonjour ${expertName}, voici votre lien d'accès sécurisé pour l'expertise du sinistre : ${magicLinkResult}`)}`}
                       target="_blank"
                       rel="noreferrer"
-                      className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl h-9 flex items-center justify-center gap-1"
+                      className="inline-flex h-9 flex-1 items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800 hover:bg-slate-50"
                     >
-                      <MessageCircle className="h-3.5 w-3.5" /> WhatsApp
+                      <MessageCircle className="h-3.5 w-3.5" strokeWidth={1.75} /> WhatsApp
                     </a>
                   )}
                 </div>
@@ -1067,14 +1157,71 @@ export default function SinistresPage() {
                     type="button"
                     disabled={!expertName.trim() || mandateMut.isPending}
                     onClick={() => mandateMut.mutate()}
-                    className="bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold rounded-xl"
+                    className="rounded-xl bg-[#1b365d] text-xs font-semibold text-white hover:bg-[#152a4a]"
                   >
-                    {mandateMut.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />}
-                    Générer le Magic Link
+                    {mandateMut.isPending && (
+                      <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" strokeWidth={1.75} />
+                    )}
+                    Générer le lien d&apos;expertise
                   </Button>
                 </div>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Règlement & clôture — confirmation UI (pas de confirm() natif) */}
+      {isSettleModalOpen && detail && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
+          <div className="w-full max-w-md space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                <CheckCheck className="h-4 w-4 text-teal-600" />
+                Confirmer le règlement CIMA
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsSettleModalOpen(false)}
+                className="text-lg font-bold text-slate-400 hover:text-slate-600"
+                aria-label="Fermer"
+              >
+                ×
+              </button>
+            </div>
+
+            <p className="text-sm leading-relaxed text-slate-600">
+              La quittance a été signée par l&apos;assuré le{' '}
+              <span className="font-semibold text-slate-900">
+                {formatReadableDate(detail.quittance_signee_at)}
+              </span>
+              . Vous confirmez le versement de{' '}
+              <span className="font-bold text-teal-800">
+                {detail.offre_indemnisation?.toLocaleString('fr-FR')} FCFA
+              </span>{' '}
+              ({detail.mode_reglement} · {detail.compte_reglement}) et la clôture définitive du dossier{' '}
+              <span className="font-mono text-xs">{detail.reference}</span> ?
+            </p>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsSettleModalOpen(false)}
+                className="rounded-xl text-xs font-bold"
+              >
+                Annuler
+              </Button>
+              <Button
+                type="button"
+                disabled={settleMut.isPending}
+                onClick={() => settleMut.mutate()}
+                className="rounded-xl bg-teal-600 text-xs font-bold text-white hover:bg-teal-700"
+              >
+                {settleMut.isPending && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}
+                Confirmer le règlement
+              </Button>
+            </div>
           </div>
         </div>
       )}
@@ -1121,6 +1268,11 @@ export default function SinistresPage() {
                   className="text-xs"
                 />
               </div>
+
+              <p className="rounded-lg border border-emerald-200 bg-emerald-50/80 px-3 py-2 text-[11px] leading-snug text-emerald-900">
+                L&apos;assuré recevra l&apos;offre dans l&apos;application mobile Mobi-Assur et devra signer la
+                quittance avant tout règlement par le gestionnaire.
+              </p>
 
               <div className="flex items-center justify-end gap-2 pt-2">
                 <Button

@@ -5,7 +5,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 
 export default function Loading() {
   return (
-    <div className="flex min-h-screen flex-1 flex-col bg-slate-50/60">
+    <div className="flex min-h-0 h-full flex-1 flex-col bg-slate-50/60">
       <Header title="Attribution d’une niche" subtitle="Sélection et objectifs de l’agent" />
       <main className="mx-auto w-full max-w-7xl p-4 sm:p-6 lg:p-8">
         <Card className="rounded-2xl border-slate-200" aria-busy="true" aria-live="polite">

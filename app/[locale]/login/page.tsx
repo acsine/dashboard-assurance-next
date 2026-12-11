@@ -67,6 +67,7 @@ export default function LoginPage() {
     }
 
     let login = identifier.trim()
+    let countryCode: string | undefined
     if (loginMethod === 'phone') {
       const parsed = parseValidPhone(login, phoneCountry)
       if (!parsed) {
@@ -74,6 +75,7 @@ export default function LoginPage() {
         return
       }
       login = parsed.e164
+      countryCode = parsed.country
     }
 
     setLoading(true)
@@ -81,6 +83,7 @@ export default function LoginPage() {
       const response = await authApi.login({
         login,
         password: password,
+        ...(countryCode ? { country_code: countryCode } : {}),
       })
 
       if (response.user) {

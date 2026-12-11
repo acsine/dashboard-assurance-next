@@ -229,6 +229,8 @@ export async function previewFileWithAuth(path: string): Promise<string> {
 export interface LoginRequest {
   login: string
   password: string
+  /** Requis côté backend si `login` est un numéro (défaut CM). */
+  country_code?: string
 }
 
 export interface AuthResponse {
@@ -271,7 +273,13 @@ export const authApi = {
       credentials: 'include',
     })
     const payload = await response.json().catch(() => ({}))
-    if (!response.ok) throw new MobiAssurApiError(payload.detail || 'Connexion refusée', response.status)
+    if (!response.ok) {
+      const message =
+        (typeof payload.detail === 'string' && payload.detail) ||
+        (typeof payload.message === 'string' && payload.message) ||
+        'Connexion refusée'
+      throw new MobiAssurApiError(message, response.status)
+    }
     return payload as AuthResponse
   },
   logout: () => fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }),
@@ -2475,6 +2483,18 @@ export type SinistreStatus =
   | 'REJETE'
   | 'CLOS'
 
+export interface ExpertReportAdminSummary {
+  expert_name?: string | null
+  expert_cabinet?: string | null
+  expert_agreation?: string | null
+  line_items_count?: number
+  reparable?: boolean | null
+  valeur_venale?: number | null
+  point_choc?: string | null
+  observations?: string | null
+  signed_at?: string | null
+}
+
 export interface SinistreItem {
   id: string
   reference: string
@@ -2495,6 +2515,9 @@ export interface SinistreItem {
   magic_token_expires_at?: string | null
   magic_link?: string | null
   chiffrage_expert?: number | null
+  reparable?: boolean | null
+  expert_report_submitted_at?: string | null
+  expert_report?: ExpertReportAdminSummary | null
   valeur_venale?: number | null
   offre_indemnisation?: number | null
   quittance_signee_at?: string | null
@@ -2559,8 +2582,11 @@ export const sinistresApi = {
 
 export interface ExpertClaimDetail extends SinistreItem {
   policy_number?: string | null
+  /** Déterminé par le backend : rapport déjà déposé (lecture seule). */
+  report_submitted?: boolean
   summary?: string | null
   reparable?: boolean | null
+  expert_report_submitted_at?: string | null
   vehicle?: {
     immatriculation?: string
     marque_modele?: string
@@ -2572,8 +2598,16 @@ export interface ExpertClaimDetail extends SinistreItem {
     id: string
     doc_type: string
     file_url: string
+    signed_url?: string
+    content_url?: string
     file_name?: string
   }>
+}
+
+/** Lecture pièce sinistre portail expert (proxy BFF, évite liens ImageKit expirés). */
+export function expertDocumentBffUrl(magicToken: string, documentId: string): string {
+  const token = encodeURIComponent(magicToken)
+  return `/api/backend/public/expert/sinistres/${token}/documents/${documentId}/content`
 }
 
 export interface SubmitExpertReportPayload {
@@ -2587,7 +2621,7 @@ export const expertApi = {
   getClaim: (magicToken: string) =>
     mobiRequest<ExpertClaimDetail>(`/public/expert/sinistres/${magicToken}`),
   submitReport: (magicToken: string, data: SubmitExpertReportPayload) =>
-    mobiRequest<SinistreItem>(`/public/expert/sinistres/${magicToken}/report`, {
+    mobiRequest<ExpertClaimDetail>(`/public/expert/sinistres/${magicToken}/report`, {
       method: 'POST',
       body: JSON.stringify(data),
     }),

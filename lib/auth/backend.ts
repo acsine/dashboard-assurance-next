@@ -15,16 +15,25 @@ interface RefreshEntry {
 
 const refreshes = new Map<string, RefreshEntry>()
 
-export function backendUrl(path: string): string {
-  const base = process.env.API_URL?.replace(/\/+$/, '')
-  const legacyPublicBase = process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, '')
-  if (!base) throw new Error('API_URL n’est pas configurée')
-  if (legacyPublicBase && legacyPublicBase !== base) {
+export function resolveBackendBaseUrl(): string {
+  const fromServer = process.env.API_URL?.replace(/\/+$/, '')
+  const fromPublic = process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, '')
+  const base = fromServer || fromPublic
+  if (!base) {
     throw new Error(
-      'API_URL et NEXT_PUBLIC_API_URL divergent : API_URL doit être l’unique source backend',
+      'API_URL n’est pas configurée (ajoutez API_URL sur Vercel, min. pour les routes /api/auth/*)',
     )
   }
-  return new URL(path, `${base}/`).toString()
+  if (fromServer && fromPublic && fromServer !== fromPublic) {
+    throw new Error(
+      'API_URL et NEXT_PUBLIC_API_URL divergent : utilisez la même URL backend pour les deux.',
+    )
+  }
+  return base
+}
+
+export function backendUrl(path: string): string {
+  return new URL(path, `${resolveBackendBaseUrl()}/`).toString()
 }
 
 function refreshKey(token: string): string {

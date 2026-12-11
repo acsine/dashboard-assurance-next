@@ -9,7 +9,6 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { toast } from 'sonner'
 import {
   Loader2,
-  CreditCard,
   Bell,
   AlertTriangle,
   CheckCircle2,
@@ -157,6 +156,7 @@ export default function PaiementsDeclaresPage() {
   const [rejectionReason, setRejectionReason] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [previewProofUrl, setPreviewProofUrl] = useState<string | null>(null)
+  const [isFailuresModalOpen, setIsFailuresModalOpen] = useState(false)
 
   const remindMut = useMutation({
     mutationFn: () => portalClientApi.runReminders(),
@@ -245,7 +245,7 @@ export default function PaiementsDeclaresPage() {
   )
 
   return (
-    <div className="flex flex-col gap-6 p-6 md:p-8 bg-slate-50/50 min-h-screen">
+    <div className="flex flex-col gap-6 p-6 md:p-8 bg-slate-50/50 min-h-0 h-full">
       <Header title={t('title')} subtitle={t('subtitle')} />
 
       {/* Top action and quick stats bar */}
@@ -287,6 +287,18 @@ export default function PaiementsDeclaresPage() {
             )}
           </div>
 
+          {failures.length > 0 && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setIsFailuresModalOpen(true)}
+              className="rounded-xl border-rose-200 bg-rose-50 text-xs font-bold text-rose-800 hover:bg-rose-100"
+            >
+              <AlertTriangle className="mr-2 h-4 w-4 text-rose-600" />
+              Échecs Mobile Money ({failures.length})
+            </Button>
+          )}
+
           <Button
             variant="outline"
             isLoading={remindMut.isPending}
@@ -300,9 +312,8 @@ export default function PaiementsDeclaresPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Main Pending Payments Table */}
-        <Card className="lg:col-span-2 bg-white/95 backdrop-blur-xl border-slate-200/80 pro-shadow-sm rounded-2xl overflow-hidden">
+      <div>
+        <Card className="bg-white/95 backdrop-blur-xl border-slate-200/80 pro-shadow-sm rounded-2xl overflow-hidden">
           <CardHeader className="border-b border-slate-100 pb-4 bg-slate-50/50">
             <div className="flex items-center justify-between">
               <div>
@@ -476,46 +487,57 @@ export default function PaiementsDeclaresPage() {
             )}
           </CardContent>
         </Card>
-
-        {/* Payment Failures Panel */}
-        <Card className="bg-white/95 backdrop-blur-xl border-slate-200/80 pro-shadow-sm rounded-2xl overflow-hidden flex flex-col">
-          <CardHeader className="border-b border-slate-100 pb-4 bg-slate-50/50">
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="h-4 w-4 text-rose-500" />
-              <CardTitle className="text-base font-bold text-slate-900">Échecs Mobile Money</CardTitle>
-            </div>
-            <CardDescription className="text-xs text-slate-500">
-              Anomalies et rejets de transactions récents
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="p-5 flex-1">
-            {failures.length === 0 ? (
-              <div className="flex flex-col items-center justify-center h-full py-12 text-center text-slate-400">
-                <CreditCard className="h-8 w-8 text-slate-300 mb-2" />
-                <p className="text-xs font-medium text-slate-600">Aucun échec récent</p>
-                <p className="text-[11px] text-slate-400 mt-1">Les passerelles de paiement fonctionnent normalement.</p>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {failures.map((f) => (
-                  <div
-                    key={String(f.id)}
-                    className="p-3.5 rounded-xl bg-rose-50/60 border border-rose-100 text-xs flex flex-col gap-1.5"
-                  >
-                    <div className="flex items-center justify-between font-semibold text-rose-950">
-                      <span>{String(f.provider || 'Opérateur')}</span>
-                      <span className="font-mono">{Number(f.amount || 0).toLocaleString('fr-FR')} XAF</span>
-                    </div>
-                    <p className="text-rose-700 font-medium text-[11px] leading-relaxed">
-                      {String(f.error_message || 'Erreur indéterminée')}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
       </div>
+
+      {isFailuresModalOpen && failures.length > 0 && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+          <div className="flex max-h-[85vh] w-full max-w-lg flex-col rounded-2xl border border-slate-200 bg-white shadow-xl">
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 text-rose-500" />
+                <h3 className="text-sm font-bold text-slate-900">Échecs Mobile Money</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsFailuresModalOpen(false)}
+                className="text-lg font-bold text-slate-400 hover:text-slate-600"
+                aria-label="Fermer"
+              >
+                ×
+              </button>
+            </div>
+            <p className="border-b border-slate-100 px-5 py-2 text-xs text-slate-500">
+              {failures.length} anomalie(s) ou rejet(s) récent(s)
+            </p>
+            <div className="space-y-3 overflow-y-auto p-5">
+              {failures.map((f) => (
+                <div
+                  key={String(f.id)}
+                  className="flex flex-col gap-1.5 rounded-xl border border-rose-100 bg-rose-50/60 p-3.5 text-xs"
+                >
+                  <div className="flex items-center justify-between font-semibold text-rose-950">
+                    <span>{String(f.provider || 'Opérateur')}</span>
+                    <span className="font-mono">{Number(f.amount || 0).toLocaleString('fr-FR')} XAF</span>
+                  </div>
+                  <p className="text-[11px] font-medium leading-relaxed text-rose-700">
+                    {String(f.error_message || 'Erreur indéterminée')}
+                  </p>
+                </div>
+              ))}
+            </div>
+            <div className="flex justify-end border-t border-slate-100 px-5 py-3">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsFailuresModalOpen(false)}
+                className="rounded-xl text-xs font-bold"
+              >
+                Fermer
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal de Confirmation de Validation ProMax */}
       {selectedPaymentForValidation && (

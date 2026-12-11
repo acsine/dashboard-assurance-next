@@ -309,7 +309,7 @@ function NewClientContent() {
   const busy = loadingOptions || loadingBootstrap || quoteMutation.isPending || createMutation.isPending
 
   return (
-    <div className="flex min-h-screen flex-1 flex-col bg-slate-50/60">
+    <div className="flex min-h-0 h-full flex-1 flex-col bg-slate-50/60">
       <Header title="Nouveau dossier client" subtitle="Création guidée de l’assuré, du véhicule et du devis" />
       <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-8">
         <Breadcrumb items={[{ label: 'Clients', href: '/dashboard/clients' }, { label: 'Nouveau dossier' }]} />

@@ -165,7 +165,7 @@ export default function SupportPage() {
   )
 
   return (
-    <div className="flex-1 flex flex-col bg-slate-50 h-screen overflow-hidden">
+    <div className="flex-1 flex flex-col bg-slate-50 h-full min-h-0 overflow-hidden">
       <Header
         title={t('title')}
         subtitle={t('subtitle')}

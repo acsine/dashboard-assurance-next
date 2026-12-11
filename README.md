@@ -44,16 +44,30 @@ Ouvrez [http://localhost:3000](http://localhost:3000) dans votre navigateur.
 
 ### Configuration du backend
 
-Configurez une seule variable, côté serveur et au moment du build :
+Configurez côté serveur (Vercel → **Environment Variables**) :
 
 ```env
 API_URL=https://api.exemple.com
+SESSION_SECRET=au_moins_32_caracteres_aleatoires
 ```
+
+`SESSION_SECRET` est **obligatoire** pour `/api/auth/login` (cookie de session signé). Sans lui, la connexion renvoie une erreur 500.
 
 `next.config.ts` dérive la valeur publique nécessaire aux écrans publics depuis `API_URL`.
 Ne configurez pas `NEXT_PUBLIC_API_URL` séparément : si elle est encore présente et pointe vers
 une autre origine, l'application refuse de démarrer afin d'éviter d'envoyer des requêtes vers deux
 backends différents. Aucun jeton ni secret ne doit être inclus dans cette URL.
+
+### Développement local avec le backend (`gestion-d-assurance-v1`)
+
+En local, pointez **le même** backend que celui où vous mandatiez l’expert :
+
+```env
+API_URL=http://127.0.0.1:8000
+```
+
+Redémarrez `npm run dev` après modification. Si le frontend reste sur `gestion-assurance-back.vercel.app`
+alors que le mandat est créé en base locale, le lien expert renverra 404 ou 500.
 
 ### Build de Production
 ```bash

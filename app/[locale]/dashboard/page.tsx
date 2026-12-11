@@ -4,7 +4,6 @@ import { useQuery } from '@tanstack/react-query'
 import { clientsApi, contractsApi, prospectsApi, walletApi, portalClientApi } from '@/lib/api/mobi-assur'
 import { useAuthStore } from '@/lib/stores/auth-store'
 import Header from '@/components/dashboard/Header'
-import SystemSupervisionChart from '@/components/dashboard/SystemSupervisionChart'
 import {
   Users,
   FileText,
@@ -120,8 +119,8 @@ export default function DashboardOverview() {
       description: 'Paiements déclarés en attente de vérification bancaire/MM',
       actionLabel: 'Traiter les paiements',
       href: '/dashboard/paiements-declares',
-      tone: pendingPaymentsCount > 0 ? 'amber' : 'neutral',
       icon: CreditCard,
+      accent: 'emerald' as const,
     },
     {
       title: 'Sinistres à Instruire',
@@ -129,8 +128,8 @@ export default function DashboardOverview() {
       description: 'Déclarations CIMA nécessitant un mandat ou un chiffrage',
       actionLabel: 'Gérer les sinistres',
       href: '/dashboard/sinistres',
-      tone: openClaimsCount > 0 ? 'rose' : 'neutral',
       icon: AlertTriangle,
+      accent: 'rose' as const,
     },
     {
       title: 'Prospects à Convertir',
@@ -138,8 +137,8 @@ export default function DashboardOverview() {
       description: 'Demandes de devis éligibles à une souscription immédiate',
       actionLabel: 'Convertir en contrat',
       href: '/dashboard/prospects',
-      tone: pendingConversions > 0 ? 'blue' : 'neutral',
       icon: Clock,
+      accent: 'amber' as const,
     },
     {
       title: 'Demandes & Avenants',
@@ -147,16 +146,43 @@ export default function DashboardOverview() {
       description: 'Sollicitations et modifications contractuelles des assurés',
       actionLabel: 'Consulter le support',
       href: '/dashboard/demandes-clients',
-      tone: openRequestsCount > 0 ? 'emerald' : 'neutral',
       icon: Inbox,
+      accent: 'violet' as const,
     },
   ]
 
+  const priorityAccentStyles = {
+    emerald: {
+      icon: 'bg-emerald-50 text-emerald-700 group-hover:bg-emerald-600 group-hover:text-white',
+      badgeOn: 'bg-emerald-600 text-white shadow-sm shadow-emerald-600/25',
+      badgeOff: 'border border-emerald-200 bg-emerald-50 text-emerald-700',
+      footer: 'group-hover:text-emerald-800',
+    },
+    rose: {
+      icon: 'bg-rose-50 text-rose-700 group-hover:bg-rose-600 group-hover:text-white',
+      badgeOn: 'bg-rose-600 text-white shadow-sm shadow-rose-600/25',
+      badgeOff: 'border border-rose-200 bg-rose-50 text-rose-700',
+      footer: 'group-hover:text-rose-800',
+    },
+    amber: {
+      icon: 'bg-amber-50 text-amber-700 group-hover:bg-amber-600 group-hover:text-white',
+      badgeOn: 'bg-amber-600 text-white shadow-sm shadow-amber-600/25',
+      badgeOff: 'border border-amber-200 bg-amber-50 text-amber-700',
+      footer: 'group-hover:text-amber-900',
+    },
+    violet: {
+      icon: 'bg-violet-50 text-violet-700 group-hover:bg-violet-600 group-hover:text-white',
+      badgeOn: 'bg-violet-600 text-white shadow-sm shadow-violet-600/25',
+      badgeOff: 'border border-violet-200 bg-violet-50 text-violet-700',
+      footer: 'group-hover:text-violet-800',
+    },
+  }
+
   return (
-    <div className="flex-1 flex flex-col bg-slate-50/70 min-h-screen">
+    <div className="flex min-h-0 flex-1 flex-col bg-slate-50/70">
       <Header title={t('title')} subtitle={t('subtitle')} />
 
-      <main className="p-5 sm:p-7 space-y-7 flex-1 max-w-7xl w-full mx-auto">
+      <main className="w-full flex-1 space-y-7 p-5 sm:p-7">
         {/* Bannière Executive ProMax */}
         <section className="rounded-2xl border border-slate-200/90 bg-white p-5 sm:p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1.5">
@@ -237,8 +263,8 @@ export default function DashboardOverview() {
         <section className="rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-6 shadow-2xs space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
             <div className="flex items-center gap-2.5">
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-50 text-amber-700 border border-amber-200/60">
-                <Activity className="h-4 w-4" />
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-black/10 bg-white text-slate-700">
+                <Activity className="h-4 w-4" strokeWidth={1.75} />
               </span>
               <div>
                 <h2 className="text-sm font-black uppercase tracking-wider text-slate-900">
@@ -253,49 +279,43 @@ export default function DashboardOverview() {
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-stretch">
             {priorityTasks.map((task, idx) => {
               const Icon = task.icon
-              const hasAlert = task.count > 0
-
-              const toneStyles = {
-                amber: 'border-amber-200 bg-amber-50/50 text-amber-900 hover:bg-amber-50',
-                rose: 'border-rose-200 bg-rose-50/50 text-rose-900 hover:bg-rose-50',
-                blue: 'border-blue-200 bg-blue-50/50 text-blue-900 hover:bg-blue-50',
-                emerald: 'border-emerald-200 bg-emerald-50/50 text-emerald-900 hover:bg-emerald-50',
-                neutral: 'border-slate-200/70 bg-slate-50/40 text-slate-700 hover:bg-slate-50',
-              }[task.tone]
-
-              const badgeColor = {
-                amber: 'bg-amber-500 text-white',
-                rose: 'bg-rose-500 text-white',
-                blue: 'bg-blue-600 text-white',
-                emerald: 'bg-emerald-600 text-white',
-                neutral: 'bg-slate-200 text-slate-600',
-              }[task.tone]
+              const accent = priorityAccentStyles[task.accent]
 
               return (
                 <Link
                   key={idx}
                   href={task.href}
-                  className={`rounded-2xl border p-4 flex flex-col justify-between transition-all hover:shadow-xs group cursor-pointer ${toneStyles}`}
+                  className="group flex h-full min-h-[10.5rem] cursor-pointer flex-col justify-between rounded-2xl border border-black/10 bg-white p-4 transition-all hover:border-black/15 hover:bg-slate-50/40 hover:shadow-xs"
                 >
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
-                      <Icon className="h-4.5 w-4.5 opacity-80" />
-                      <span className={`px-2 py-0.5 rounded-full text-xs font-black shadow-2xs ${badgeColor}`}>
+                      <span
+                        className={`flex h-9 w-9 items-center justify-center rounded-xl transition-colors ${accent.icon}`}
+                      >
+                        <Icon className="h-[18px] w-[18px]" strokeWidth={1.75} />
+                      </span>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-xs font-bold tabular-nums ${
+                          task.count > 0 ? accent.badgeOn : accent.badgeOff
+                        }`}
+                      >
                         {task.count}
                       </span>
                     </div>
                     <div>
-                      <h3 className="font-extrabold text-sm tracking-tight text-slate-900">{task.title}</h3>
-                      <p className="text-[11px] text-slate-500 mt-1 leading-snug">{task.description}</p>
+                      <h3 className="text-sm font-bold tracking-tight text-slate-900">{task.title}</h3>
+                      <p className="mt-1 text-[11px] leading-snug text-slate-500">{task.description}</p>
                     </div>
                   </div>
 
-                  <div className="mt-4 pt-2.5 border-t border-slate-200/60 flex items-center justify-between text-xs font-bold text-slate-800 group-hover:text-blue-700">
+                  <div
+                    className={`mt-4 flex items-center justify-between border-t border-black/10 pt-2.5 text-xs font-semibold text-slate-700 ${accent.footer}`}
+                  >
                     <span>{task.actionLabel}</span>
-                    <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-1" />
+                    <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" strokeWidth={1.75} />
                   </div>
                 </Link>
               )
@@ -303,10 +323,8 @@ export default function DashboardOverview() {
           </div>
         </section>
 
-        {/* Section Double Colonne : Dernières Polices (2/3) & Graphique de Supervision (1/3) */}
-        <section className="grid grid-cols-1 xl:grid-cols-3 gap-6 items-start">
-          {/* Polices Récentes */}
-          <div className="xl:col-span-2 rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-6 shadow-2xs">
+        <section>
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-6 shadow-2xs">
             <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-100">
               <div>
                 <h2 className="text-sm font-black uppercase tracking-wider text-slate-900">
@@ -388,11 +406,6 @@ export default function DashboardOverview() {
                 </table>
               </div>
             )}
-          </div>
-
-          {/* Graphique de Production Mensuelle */}
-          <div className="xl:col-span-1">
-            <SystemSupervisionChart />
           </div>
         </section>
       </main>

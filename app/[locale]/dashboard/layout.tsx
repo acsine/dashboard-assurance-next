@@ -11,7 +11,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   if (!isAuthenticated) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-950">
+      <div className="flex min-h-dvh items-center justify-center bg-gray-950">
         <div className="text-center space-y-3">
           <Loader2 className="h-8 w-8 animate-spin text-blue-500 mx-auto" />
           <p className="text-sm text-gray-400">Authentification en cours...</p>
@@ -21,12 +21,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }
 
   return (
-    <div className="min-h-screen flex bg-slate-50">
+    <div className="flex h-dvh min-h-0 overflow-hidden bg-slate-50">
       <Sidebar />
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <SupportSseListener />
         <IdleSessionGuard />
-        <main className="flex-1 flex flex-col overflow-y-auto">{children}</main>
+        <main className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
+          {children}
+        </main>
       </div>
     </div>
   )

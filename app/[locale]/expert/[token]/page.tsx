@@ -3,29 +3,33 @@
 export const dynamic = 'force-dynamic'
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { useState, use, useRef, useEffect, useMemo } from 'react'
+import { useState, use, useRef, useEffect, useMemo, type ReactNode } from 'react'
 import dynamicImport from 'next/dynamic'
-import { expertApi, ExpertClaimDetail, SubmitExpertReportPayload } from '@/lib/api/mobi-assur'
+import {
+  expertApi,
+  expertDocumentBffUrl,
+  ExpertClaimDetail,
+  MobiAssurApiError,
+  SubmitExpertReportPayload,
+} from '@/lib/api/mobi-assur'
+import { ExpertPortalNotice, ExpertPortalShell } from '@/components/expert/ExpertPortalShell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { toast } from 'sonner'
+import type { LucideIcon } from 'lucide-react'
 import {
   Car,
   FileText,
   AlertTriangle,
   Clock,
-  MapPin,
   Calendar,
   CheckCircle2,
-  XCircle,
   Loader2,
-  Eye,
+  ShieldAlert,
   X,
   Send,
   Wrench,
   Check,
-  Lock,
   FileSpreadsheet,
   Maximize2,
   ChevronRight,
@@ -37,27 +41,30 @@ import {
   FileCheck2,
   PenTool,
   RotateCcw,
-  Sparkles,
   Info,
-  ShieldAlert,
-  HelpCircle,
-  Percent,
-  Layers,
-  ClipboardList
+  ClipboardList,
+  Scale,
+  Camera,
+  MapPin,
+  Image as ImageIcon,
 } from 'lucide-react'
 
-// Chargement SSR-safe de la carte Leaflet
 const SinistreMapPreview = dynamicImport(
   () => import('@/components/dashboard/SinistreMapPreview'),
   {
     ssr: false,
     loading: () => (
-      <div className="h-44 w-full rounded-2xl bg-slate-100 animate-pulse flex items-center justify-center text-xs text-slate-400">
-        Chargement de la carte GPS...
+      <div className="flex h-44 w-full items-center justify-center rounded-lg bg-slate-50 text-xs text-slate-400">
+        Chargement de la carte…
       </div>
     ),
   }
 )
+
+const SELECT_CLASS =
+  'h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-800 outline-none transition-colors focus:border-[#1b365d] focus:ring-2 focus:ring-[#1b365d]/15'
+const TEXTAREA_CLASS =
+  'w-full rounded-lg border border-slate-200 bg-white p-3 text-sm text-slate-800 placeholder:text-slate-400 outline-none transition-colors focus:border-[#1b365d] focus:ring-2 focus:ring-[#1b365d]/15'
 
 function formatFCFA(val?: number | string | null): string {
   if (val == null || val === '') return '0 FCFA'
@@ -83,10 +90,6 @@ function formatDate(iso?: string | null): string {
   }
 }
 
-// ---------------------------------------------------------------------------
-// TYPES ET MODÈLE D'EXPERTISE PROFESSIONNELLE CIMA
-// ---------------------------------------------------------------------------
-
 export type ChiffrageCategory = 'PIECE' | 'TOLERIE' | 'PEINTURE' | 'MECANIQUE' | 'CONTROLE'
 
 export interface ChiffrageLineItem {
@@ -95,10 +98,10 @@ export interface ChiffrageLineItem {
   designation: string
   refOem: string
   quantite: number
-  prixUnitaire: number // FCFA HT
-  tempsMO: number // Heures
-  tauxHoraire: number // FCFA/heure
-  vetusteTaux: number // % appliqué sur le prix de la pièce
+  prixUnitaire: number
+  tempsMO: number
+  tauxHoraire: number
+  vetusteTaux: number
 }
 
 export interface StructuredExpertReport {
@@ -125,9 +128,60 @@ export interface StructuredExpertReport {
   signedAt?: string
 }
 
+function isExpertReportSubmitted(claim: ExpertClaimDetail): boolean {
+  if (claim.report_submitted === true) return true
+  if (claim.status === 'RAPPORT_DEPOSE') return true
+  return claim.chiffrage_expert != null && claim.chiffrage_expert > 0
+}
+
+function applyStructuredReportToForm(
+  parsed: StructuredExpertReport,
+  setters: {
+    setExpertName: (v: string) => void
+    setExpertCabinet: (v: string) => void
+    setExpertAgreation: (v: string) => void
+    setVin: (v: string) => void
+    setKilometrage: (v: string) => void
+    setEnergie: (v: string) => void
+    setGenreVehicule: (v: string) => void
+    setConcordance: (v: 'CONCORDANT' | 'PARTIEL' | 'NON_CONCORDANT') => void
+    setPointChoc: (v: string) => void
+    setEtatCirculation: (v: 'ROULANT' | 'NON_ROULANT' | 'VGE_DANGER') => void
+    setConcordanceNotes: (v: string) => void
+    setLineItems: (v: ChiffrageLineItem[]) => void
+    setValeurVenale: (v: string) => void
+    setValeurEpave: (v: string) => void
+    setDureeImmobilisation: (v: string) => void
+    setIsVge: (v: boolean) => void
+    setReparable: (v: boolean) => void
+    setObservations: (v: string) => void
+    setSignatureDataUrl: (v: string) => void
+  },
+): void {
+  if (parsed.expertName) setters.setExpertName(parsed.expertName)
+  if (parsed.expertCabinet) setters.setExpertCabinet(parsed.expertCabinet)
+  if (parsed.expertAgreation) setters.setExpertAgreation(parsed.expertAgreation)
+  if (parsed.vin) setters.setVin(parsed.vin)
+  if (parsed.kilometrage) setters.setKilometrage(parsed.kilometrage)
+  if (parsed.energie) setters.setEnergie(parsed.energie)
+  if (parsed.genreVehicule) setters.setGenreVehicule(parsed.genreVehicule)
+  if (parsed.concordance) setters.setConcordance(parsed.concordance)
+  if (parsed.pointChoc) setters.setPointChoc(parsed.pointChoc)
+  if (parsed.etatCirculation) setters.setEtatCirculation(parsed.etatCirculation)
+  if (parsed.concordanceNotes) setters.setConcordanceNotes(parsed.concordanceNotes)
+  if (parsed.lineItems?.length) setters.setLineItems(parsed.lineItems)
+  if (parsed.valeurVenale) setters.setValeurVenale(String(parsed.valeurVenale))
+  if (parsed.valeurEpave) setters.setValeurEpave(String(parsed.valeurEpave))
+  if (parsed.dureeImmobilisation) setters.setDureeImmobilisation(String(parsed.dureeImmobilisation))
+  if (parsed.isVge != null) setters.setIsVge(parsed.isVge)
+  if (parsed.reparable != null) setters.setReparable(parsed.reparable)
+  if (parsed.observations) setters.setObservations(parsed.observations)
+  if (parsed.signatureDataUrl) setters.setSignatureDataUrl(parsed.signatureDataUrl)
+}
+
 const TEMPLATES_CHIFFRAGE: Record<string, { label: string; items: Omit<ChiffrageLineItem, 'id'>[] }> = {
   choc_avant: {
-    label: 'Choc Avant (Bouclier, Optique, Tôlerie)',
+    label: 'Choc avant',
     items: [
       { type: 'PIECE', designation: 'Bouclier / Pare-chocs avant d\'origine', refOem: 'OEM-52119', quantite: 1, prixUnitaire: 135000, tempsMO: 1.5, tauxHoraire: 12000, vetusteTaux: 0 },
       { type: 'PIECE', designation: 'Bloc optique droit LED', refOem: 'OEM-81110', quantite: 1, prixUnitaire: 110000, tempsMO: 0.8, tauxHoraire: 12000, vetusteTaux: 0 },
@@ -136,7 +190,7 @@ const TEMPLATES_CHIFFRAGE: Record<string, { label: string; items: Omit<Chiffrage
     ],
   },
   choc_arriere: {
-    label: 'Choc Arrière (Bouclier, Malle, Feux)',
+    label: 'Choc arrière',
     items: [
       { type: 'PIECE', designation: 'Pare-chocs arrière complet', refOem: 'OEM-52159', quantite: 1, prixUnitaire: 120000, tempsMO: 1.2, tauxHoraire: 12000, vetusteTaux: 0 },
       { type: 'PIECE', designation: 'Feu arrière gauche', refOem: 'OEM-81561', quantite: 1, prixUnitaire: 65000, tempsMO: 0.5, tauxHoraire: 12000, vetusteTaux: 0 },
@@ -145,7 +199,7 @@ const TEMPLATES_CHIFFRAGE: Record<string, { label: string; items: Omit<Chiffrage
     ],
   },
   choc_lateral: {
-    label: 'Choc Latéral (Aile, Portière, Rétroviseur)',
+    label: 'Choc latéral',
     items: [
       { type: 'PIECE', designation: 'Coque et miroir rétroviseur extérieur', refOem: 'OEM-87910', quantite: 1, prixUnitaire: 55000, tempsMO: 0.6, tauxHoraire: 12000, vetusteTaux: 0 },
       { type: 'TOLERIE', designation: 'Débosselage panneau portière avant et aile', refOem: 'MO-TOL', quantite: 1, prixUnitaire: 0, tempsMO: 5.0, tauxHoraire: 12000, vetusteTaux: 0 },
@@ -154,9 +208,60 @@ const TEMPLATES_CHIFFRAGE: Record<string, { label: string; items: Omit<Chiffrage
   },
 }
 
-// ---------------------------------------------------------------------------
-// COMPOSANT SIGNATURE PAD DIGITALE HAUTE PRÉCISION
-// ---------------------------------------------------------------------------
+const STEPS: { n: 1 | 2 | 3 | 4; label: string; icon: LucideIcon }[] = [
+  { n: 1, label: 'Identification', icon: Car },
+  { n: 2, label: 'Chiffrage', icon: ClipboardList },
+  { n: 3, label: 'Analyse', icon: Scale },
+  { n: 4, label: 'Signature', icon: PenTool },
+]
+
+function Field({
+  label,
+  required,
+  hint,
+  children,
+}: {
+  label: string
+  required?: boolean
+  hint?: string
+  children: ReactNode
+}) {
+  return (
+    <div>
+      <label className="mb-1.5 block text-sm font-medium text-slate-700">
+        {label}
+        {required ? <span className="ml-0.5 text-red-500">*</span> : null}
+      </label>
+      {children}
+      {hint ? <p className="mt-1 text-xs text-slate-500">{hint}</p> : null}
+    </div>
+  )
+}
+
+function Panel({
+  title,
+  icon: Icon,
+  action,
+  children,
+}: {
+  title: string
+  icon?: LucideIcon
+  action?: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-3">
+        <h2 className="flex min-w-0 items-center gap-2 text-[15px] font-semibold text-slate-900">
+          {Icon ? <Icon className="h-4 w-4 shrink-0 text-slate-500" strokeWidth={1.75} /> : null}
+          <span className="truncate">{title}</span>
+        </h2>
+        {action}
+      </div>
+      <div className="p-5">{children}</div>
+    </section>
+  )
+}
 
 function SignatureCanvas({
   value,
@@ -177,18 +282,15 @@ function SignatureCanvas({
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
-    // Setup high DPI
     const ratio = Math.max(window.devicePixelRatio || 1, 1)
     const rect = canvas.getBoundingClientRect()
     canvas.width = rect.width * ratio
     canvas.height = rect.height * ratio
     ctx.scale(ratio, ratio)
 
-    // Background blanc
     ctx.fillStyle = '#ffffff'
     ctx.fillRect(0, 0, rect.width, rect.height)
 
-    // Si on a déjà une image sauvegardée, la redessiner
     if (value) {
       const img = new Image()
       img.onload = () => {
@@ -210,8 +312,8 @@ function SignatureCanvas({
     const clientX = 'touches' in e ? e.touches[0].clientX : e.clientX
     const clientY = 'touches' in e ? e.touches[0].clientY : e.clientY
 
-    ctx.strokeStyle = '#0f274a' // Bleu encre officiel CIMA
-    ctx.lineWidth = 2.2
+    ctx.strokeStyle = '#1b365d'
+    ctx.lineWidth = 2
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
     ctx.beginPath()
@@ -239,8 +341,7 @@ function SignatureCanvas({
     isDrawing.current = false
     const canvas = canvasRef.current
     if (!canvas) return
-    const dataUrl = canvas.toDataURL('image/png')
-    onChange(dataUrl)
+    onChange(canvas.toDataURL('image/png'))
   }
 
   const handleClear = () => {
@@ -257,7 +358,7 @@ function SignatureCanvas({
 
   return (
     <div className="space-y-2">
-      <div className="relative rounded-2xl border-2 border-dashed border-slate-300 bg-white overflow-hidden shadow-inner">
+      <div className="relative overflow-hidden rounded-lg border border-slate-200 bg-white">
         <canvas
           ref={canvasRef}
           onMouseDown={startDrawing}
@@ -267,28 +368,26 @@ function SignatureCanvas({
           onTouchStart={startDrawing}
           onTouchMove={draw}
           onTouchEnd={stopDrawing}
-          className={`h-40 w-full touch-none ${disabled ? 'cursor-not-allowed opacity-90' : 'cursor-crosshair'}`}
+          className={`h-36 w-full touch-none ${disabled ? 'cursor-not-allowed opacity-80' : 'cursor-crosshair'}`}
         />
         {!hasStroke && !disabled && (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-slate-400 text-xs font-semibold">
-            <span className="flex items-center gap-1.5">
-              <PenTool className="h-4 w-4 text-slate-400" />
-              Signez ici avec votre souris, doigt ou stylet
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-slate-400">
+            <span className="flex items-center gap-2">
+              <PenTool className="h-4 w-4" strokeWidth={1.75} />
+              Signez ici
             </span>
           </div>
         )}
       </div>
       {!disabled && (
-        <div className="flex items-center justify-between text-xs">
-          <span className="text-slate-500 font-medium flex items-center gap-1">
-            <Lock className="h-3 w-3 text-emerald-600" /> Signature cryptographique horodatée
-          </span>
+        <div className="flex items-center justify-end">
           <button
             type="button"
             onClick={handleClear}
-            className="flex items-center gap-1 text-xs font-extrabold text-slate-600 hover:text-rose-600 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-800"
           >
-            <RotateCcw className="h-3.5 w-3.5" /> Effacer
+            <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
+            Effacer
           </button>
         </div>
       )}
@@ -296,26 +395,19 @@ function SignatureCanvas({
   )
 }
 
-// ---------------------------------------------------------------------------
-// PAGE PRINCIPALE EXPERT
-// ---------------------------------------------------------------------------
-
 export default function ExpertClaimPortalPage({
   params,
 }: {
   params: Promise<{ locale: string; token: string }>
 }) {
-  const { token } = use(params)
+  const { token: rawToken } = use(params)
+  const token = decodeURIComponent(rawToken)
   const queryClient = useQueryClient()
 
-  // Stepper d'expertise en 4 étapes
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4>(1)
   const [isEditingReport, setIsEditingReport] = useState<boolean>(false)
-
-  // Zoom photo Lightbox
   const [zoomPhotoUrl, setZoomPhotoUrl] = useState<string | null>(null)
 
-  // État de chargement initial
   const {
     data: claim,
     isLoading,
@@ -326,11 +418,6 @@ export default function ExpertClaimPortalPage({
     retry: 1,
   })
 
-  // -------------------------------------------------------------------------
-  // FORMULAIRE PROGRESSIF D'EXPERTISE CIMA
-  // -------------------------------------------------------------------------
-
-  // Étape 1 : Fiche Technique & Identification
   const [vin, setVin] = useState<string>('')
   const [kilometrage, setKilometrage] = useState<string>('')
   const [energie, setEnergie] = useState<string>('Essence')
@@ -340,7 +427,6 @@ export default function ExpertClaimPortalPage({
   const [etatCirculation, setEtatCirculation] = useState<'ROULANT' | 'NON_ROULANT' | 'VGE_DANGER'>('NON_ROULANT')
   const [concordanceNotes, setConcordanceNotes] = useState<string>('')
 
-  // Étape 2 : Chiffrage Analytique (Lignes de devis CIMA)
   const [lineItems, setLineItems] = useState<ChiffrageLineItem[]>([
     {
       id: '1',
@@ -377,7 +463,6 @@ export default function ExpertClaimPortalPage({
     },
   ])
 
-  // Étape 3 : Analyse Économique & Ratio VEI
   const [valeurVenale, setValeurVenale] = useState<string>('')
   const [valeurEpave, setValeurEpave] = useState<string>('')
   const [reparable, setReparable] = useState<boolean>(true)
@@ -385,57 +470,62 @@ export default function ExpertClaimPortalPage({
   const [dureeImmobilisation, setDureeImmobilisation] = useState<string>('5')
   const [observations, setObservations] = useState<string>('')
 
-  // Étape 4 : Identité & Signature de l'expert
   const [expertName, setExpertName] = useState<string>('')
   const [expertCabinet, setExpertCabinet] = useState<string>('Cabinet Bethel Expertises Associés')
   const [expertAgreation, setExpertAgreation] = useState<string>('EXP-CIMA-2026/048')
   const [swornDeclaration, setSwornDeclaration] = useState<boolean>(true)
   const [signatureDataUrl, setSignatureDataUrl] = useState<string>('')
 
-  // Initialisation à partir des données existantes si déjà enregistré
   useEffect(() => {
     if (!claim) return
 
-    // Nom de l'expert
+    const submitted = isExpertReportSubmitted(claim)
+    if (submitted) {
+      setCurrentStep(4)
+      setIsEditingReport(false)
+    }
+
+    const formSetters = {
+      setExpertName,
+      setExpertCabinet,
+      setExpertAgreation,
+      setVin,
+      setKilometrage,
+      setEnergie,
+      setGenreVehicule,
+      setConcordance,
+      setPointChoc,
+      setEtatCirculation,
+      setConcordanceNotes,
+      setLineItems,
+      setValeurVenale,
+      setValeurEpave,
+      setDureeImmobilisation,
+      setIsVge,
+      setReparable,
+      setObservations,
+      setSignatureDataUrl,
+    }
+
     if (claim.expert_name) {
       setExpertName(claim.expert_name)
     }
 
-    // Valeur vénale
     if (claim.valeur_venale != null) {
       setValeurVenale(String(claim.valeur_venale))
     } else if (claim.vehicle?.valeur_venale != null) {
       setValeurVenale(String(claim.vehicle.valeur_venale))
     }
 
-    // Réparabilité
     if (claim.reparable != null) {
       setReparable(claim.reparable)
     }
 
-    // Parsing du rapport JSON s'il a été précédemment sauvegardé
     if (claim.summary) {
       try {
         const parsed = JSON.parse(claim.summary) as StructuredExpertReport
         if (parsed.version === '2.0_CIMA_PRO') {
-          if (parsed.expertName) setExpertName(parsed.expertName)
-          if (parsed.expertCabinet) setExpertCabinet(parsed.expertCabinet)
-          if (parsed.expertAgreation) setExpertAgreation(parsed.expertAgreation)
-          if (parsed.vin) setVin(parsed.vin)
-          if (parsed.kilometrage) setKilometrage(parsed.kilometrage)
-          if (parsed.energie) setEnergie(parsed.energie)
-          if (parsed.genreVehicule) setGenreVehicule(parsed.genreVehicule)
-          if (parsed.concordance) setConcordance(parsed.concordance)
-          if (parsed.pointChoc) setPointChoc(parsed.pointChoc)
-          if (parsed.etatCirculation) setEtatCirculation(parsed.etatCirculation)
-          if (parsed.concordanceNotes) setConcordanceNotes(parsed.concordanceNotes)
-          if (parsed.lineItems && parsed.lineItems.length > 0) setLineItems(parsed.lineItems)
-          if (parsed.valeurVenale) setValeurVenale(String(parsed.valeurVenale))
-          if (parsed.valeurEpave) setValeurEpave(String(parsed.valeurEpave))
-          if (parsed.dureeImmobilisation) setDureeImmobilisation(String(parsed.dureeImmobilisation))
-          if (parsed.isVge != null) setIsVge(parsed.isVge)
-          if (parsed.observations) setObservations(parsed.observations)
-          if (parsed.signatureDataUrl) setSignatureDataUrl(parsed.signatureDataUrl)
+          applyStructuredReportToForm(parsed, formSetters)
         } else {
           setObservations(claim.summary)
         }
@@ -444,10 +534,6 @@ export default function ExpertClaimPortalPage({
       }
     }
   }, [claim])
-
-  // -------------------------------------------------------------------------
-  // CALCULS ANALYTIQUES DU CHIFFRAGE
-  // -------------------------------------------------------------------------
 
   const totals = useMemo(() => {
     let piecesBrut = 0
@@ -490,7 +576,6 @@ export default function ExpertClaimPortalPage({
     }
   }, [lineItems])
 
-  // Calcul du ratio VEI (Véhicule Économiquement Irréparable)
   const numericValeurVenale = useMemo(() => {
     const val = parseFloat(valeurVenale.replace(/\s+/g, ''))
     return isNaN(val) ? 0 : val
@@ -502,10 +587,6 @@ export default function ExpertClaimPortalPage({
   }, [totals.totalTtc, numericValeurVenale])
 
   const isVeiDetected = veiRatio >= 75
-
-  // -------------------------------------------------------------------------
-  // GESTION DES LIGNES DU DEVIS
-  // -------------------------------------------------------------------------
 
   const handleAddLine = (type: ChiffrageCategory = 'PIECE') => {
     const newItem: ChiffrageLineItem = {
@@ -524,13 +605,13 @@ export default function ExpertClaimPortalPage({
 
   const handleRemoveLine = (id: string) => {
     if (lineItems.length <= 1) {
-      toast.error('Le devis contradictoire doit contenir au moins une ligne.')
+      toast.error('Le devis doit contenir au moins une ligne.')
       return
     }
     setLineItems((prev) => prev.filter((item) => item.id !== id))
   }
 
-  const handleUpdateLine = (id: string, field: keyof ChiffrageLineItem, val: any) => {
+  const handleUpdateLine = (id: string, field: keyof ChiffrageLineItem, val: string | number) => {
     setLineItems((prev) =>
       prev.map((item) => (item.id === id ? { ...item, [field]: val } : item))
     )
@@ -544,28 +625,31 @@ export default function ExpertClaimPortalPage({
       id: `${Date.now()}_${idx}`,
     }))
     setLineItems((prev) => [...prev, ...newItems])
-    toast.success(`Gabarit appliqué : ${tpl.label}`)
+    toast.success(`Gabarit ajouté : ${tpl.label}`)
   }
-
-  // -------------------------------------------------------------------------
-  // MUTATION DE SOUMISSION DU RAPPORT OFFICIEL
-  // -------------------------------------------------------------------------
 
   const submitReportMutation = useMutation({
     mutationFn: (payload: SubmitExpertReportPayload) => expertApi.submitReport(token, payload),
     onSuccess: (updated) => {
-      toast.success('Procès-Verbal d\'expertise contradictoire transmis avec succès !')
+      toast.success('Rapport d\'expertise transmis.')
       setIsEditingReport(false)
-      queryClient.setQueryData(['expert-claim', token], (prev: any) => ({
+      setCurrentStep(4)
+      queryClient.setQueryData(['expert-claim', token], (prev: ExpertClaimDetail | undefined) => ({
         ...prev,
         ...updated,
+        report_submitted: true,
         status: 'RAPPORT_DEPOSE',
-        chiffrage_expert: totals.totalTtc,
-        valeur_venale: numericValeurVenale || prev?.valeur_venale,
+        chiffrage_expert: updated.chiffrage_expert ?? totals.totalTtc,
+        valeur_venale: updated.valeur_venale ?? numericValeurVenale ?? prev?.valeur_venale,
+        summary: updated.summary ?? prev?.summary,
+        reparable: updated.reparable ?? prev?.reparable,
+        expert_report_submitted_at:
+          updated.expert_report_submitted_at ?? prev?.expert_report_submitted_at,
       }))
+      void queryClient.invalidateQueries({ queryKey: ['expert-claim', token] })
     },
-    onError: (err: any) => {
-      toast.error(err.message || 'Erreur lors de la transmission du rapport d\'expertise')
+    onError: (err: Error) => {
+      toast.error(err.message || 'Erreur lors de la transmission du rapport')
     },
   })
 
@@ -577,16 +661,15 @@ export default function ExpertClaimPortalPage({
     }
 
     if (!swornDeclaration) {
-      toast.error('Veuillez certifier sur l\'honneur l\'exactitude de votre expertise CIMA.')
+      toast.error('Veuillez certifier l\'exactitude de votre expertise.')
       return
     }
 
     if (!signatureDataUrl) {
-      toast.error('Veuillez apposer votre signature électronique d\'expert agréé.')
+      toast.error('Veuillez apposer votre signature.')
       return
     }
 
-    // Construction du document JSON structuré conforme CIMA
     const structuredReport: StructuredExpertReport = {
       version: '2.0_CIMA_PRO',
       expertName: expertName.trim() || 'Expert Automobile Agréé',
@@ -621,66 +704,59 @@ export default function ExpertClaimPortalPage({
     submitReportMutation.mutate(payload)
   }
 
-  // -------------------------------------------------------------------------
-  // ÉCRANS D'ÉTAT : CHARGEMENT ET ERREURS
-  // -------------------------------------------------------------------------
-
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-slate-900 flex flex-col items-center justify-center p-4">
-        <div className="flex flex-col items-center gap-4 text-center max-w-sm">
-          <img
-            src="/bethel-logo.png"
-            alt="Bethel Comprehensive Insurance"
-            className="h-16 w-auto object-contain drop-shadow-sm mb-2"
-          />
-          <div className="p-3 bg-blue-500/10 text-blue-400 rounded-2xl border border-blue-500/20">
-            <Loader2 className="h-8 w-8 animate-spin" />
-          </div>
-          <div>
-            <p className="text-sm font-extrabold text-white">Connexion au Portail Expert CIMA...</p>
-            <p className="text-xs text-slate-400 mt-1">Authentification sécurisée du mandat contradictoire...</p>
-          </div>
+      <ExpertPortalShell
+        title="Chargement du mandat"
+        subtitle="Vérification du lien d'expertise sécurisé…"
+      >
+        <div className="flex justify-center py-2">
+          <Loader2 className="h-6 w-6 animate-spin text-[#1b365d]" strokeWidth={1.75} />
         </div>
-      </div>
+      </ExpertPortalShell>
     )
   }
 
   if (error || !claim) {
-    const errorMsg = (error as any)?.message || ''
-    const isExpired = errorMsg.toLowerCase().includes('expir') || (error as any)?.status === 410
+    const apiError = error as MobiAssurApiError | undefined
+    const errorMsg = apiError?.message || (error as Error | undefined)?.message || ''
+    const status = apiError?.status
+    const isExpired =
+      status === 410 || /expir/i.test(errorMsg)
+    const isNotFound = status === 404 || /introuvable|invalide/i.test(errorMsg)
+
+    const title = isExpired
+      ? "Lien d'expertise expiré"
+      : isNotFound
+        ? 'Mandat introuvable'
+        : 'Accès impossible'
+    const subtitle = isExpired
+      ? 'Ce lien a dépassé sa durée de validité (72 heures).'
+      : isNotFound
+        ? errorMsg || "Ce lien d'expertise est invalide ou le dossier correspondant n'existe pas."
+        : errorMsg || 'Une erreur technique a empêché l’ouverture du mandat.'
 
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4 font-sans">
-        <Card className="max-w-md w-full p-8 text-center border-slate-200 shadow-xl rounded-3xl">
-          <img
-            src="/bethel-logo.png"
-            alt="Bethel Comprehensive Insurance"
-            className="h-14 w-auto mx-auto object-contain drop-shadow-sm mb-6"
-          />
-          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-rose-50 text-rose-600 mb-4 border border-rose-100">
-            {isExpired ? <Clock className="h-8 w-8" /> : <XCircle className="h-8 w-8" />}
-          </div>
-          <h2 className="text-xl font-black text-slate-900">
-            {isExpired ? 'Lien d\'expertise expiré' : 'Mandat introuvable'}
-          </h2>
-          <p className="mt-2 text-xs text-slate-600 leading-relaxed">
-            {isExpired
-              ? 'Ce lien d\'accès sécurisé a dépassé sa durée réglementaire de validité (72 heures).'
-              : 'Ce lien d\'expertise est invalide ou le dossier d\'assurance correspondant n\'existe pas.'}
+      <ExpertPortalShell title={title} subtitle={subtitle} icon={isExpired ? Clock : ShieldAlert}>
+        <ExpertPortalNotice>
+          Veuillez contacter le département Sinistres &amp; Règlements de Bethel Comprehensive
+          Insurance pour la réémission du mandat, en indiquant la référence du sinistre reçue par
+          email ou SMS.
+        </ExpertPortalNotice>
+        {process.env.NODE_ENV === 'development' && token ? (
+          <p className="mt-4 break-all font-mono text-[10px] text-slate-400">
+            Jeton : {token.slice(0, 8)}…{token.slice(-4)}
           </p>
-          <div className="mt-6 p-4 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-600 text-left space-y-1.5">
-            <p className="font-extrabold text-slate-800">Instruction réglementaire :</p>
-            <p className="text-slate-500">
-              Veuillez contacter le département Sinistres & Règlements de Bethel Comprehensive Insurance pour la réémission du mandat.
-            </p>
-          </div>
-        </Card>
-      </div>
+        ) : null}
+      </ExpertPortalShell>
     )
   }
 
-  // Filtrage photos et documents
+  const resolveExpertDocUrl = (doc: { id: string; content_url?: string; file_url?: string }) => {
+    if (doc.content_url) return `/api/backend${doc.content_url}`
+    return expertDocumentBffUrl(token, doc.id)
+  }
+
   const photos = (claim.documents || []).filter((d) => {
     const url = d.file_url?.toLowerCase() || ''
     const type = d.doc_type?.toLowerCase() || ''
@@ -696,613 +772,442 @@ export default function ExpertClaimPortalPage({
   })
 
   const otherDocs = (claim.documents || []).filter((d) => !photos.includes(d))
-  const isAlreadySubmitted = claim.status === 'RAPPORT_DEPOSE' || claim.chiffrage_expert != null
+  const isAlreadySubmitted = isExpertReportSubmitted(claim)
+  const showWizard = !isAlreadySubmitted || isEditingReport
+  const readOnlySummary = isAlreadySubmitted && !isEditingReport
+  const hasDetailedPv = Boolean(claim.summary?.trim())
+  const displayAmount = totals.totalTtc > 0 ? totals.totalTtc : claim.chiffrage_expert
+  const assignedExpert = expertName || claim.expert_name || 'Expert mandaté'
+  const submittedAtLabel = claim.expert_report_submitted_at
+    ? formatDate(claim.expert_report_submitted_at)
+    : formatDate(claim.updated_at)
 
   return (
-    <div className="min-h-screen bg-slate-100/70 pb-20 text-slate-900 font-sans antialiased selection:bg-blue-100 selection:text-blue-900">
-      {/* Lightbox Zoom Photo */}
+    <div className="min-h-screen bg-[#f4f6f8] text-slate-900 antialiased">
       {zoomPhotoUrl && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 p-4 backdrop-blur-md transition-all"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/85 p-4"
           onClick={() => setZoomPhotoUrl(null)}
         >
           <div className="relative max-h-[92vh] max-w-5xl" onClick={(e) => e.stopPropagation()}>
             <button
               onClick={() => setZoomPhotoUrl(null)}
-              className="absolute -top-12 right-0 flex h-10 w-10 items-center justify-center rounded-full bg-white/20 text-white hover:bg-white/30 transition-all cursor-pointer"
+              className="absolute -top-11 right-0 flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
               aria-label="Fermer"
             >
-              <X className="h-6 w-6" />
+              <X className="h-5 w-5" strokeWidth={1.75} />
             </button>
             <img
               src={zoomPhotoUrl}
               alt="Vue détaillée"
-              className="max-h-[85vh] w-auto rounded-2xl object-contain shadow-2xl border border-white/10"
+              className="max-h-[85vh] w-auto rounded-lg object-contain"
             />
           </div>
         </div>
       )}
 
-      {/* Top Banner Navigation Institutionnelle CIMA */}
-      <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-white/95 backdrop-blur-md shadow-2xs print:hidden">
-        <div className="mx-auto max-w-7xl px-4 py-3 sm:px-6 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white print:hidden">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          <div className="flex items-center gap-3">
             <img
               src="/bethel-logo.png"
               alt="Bethel Comprehensive Insurance"
-              className="h-10 sm:h-11 w-auto object-contain shrink-0"
+              className="h-9 w-auto object-contain"
             />
-            <div className="h-8 w-px bg-slate-200 hidden sm:block" />
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-black tracking-tight text-slate-900">
-                  BETHEL COMPREHENSIVE INSURANCE
-                </span>
-                <span className="rounded bg-slate-900 px-2 py-0.5 text-[10px] font-black uppercase text-amber-300 tracking-wider">
-                  CIMA LIVRE II
-                </span>
-              </div>
-              <p className="text-xs text-slate-500 font-semibold">
-                Portail Professionnel d'Expertise Automobile Contradictoire & Chiffrage Analytique
-              </p>
+            <div className="hidden h-7 w-px bg-slate-200 sm:block" />
+            <div className="hidden sm:block">
+              <p className="text-sm font-semibold text-slate-900">Portail expert</p>
+              <p className="text-xs text-slate-500">Expertise automobile</p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            <div className="hidden lg:flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-bold">
-              <Lock className="h-3.5 w-3.5 text-blue-600" />
-              <span>Chiffrement SSL CIMA</span>
-            </div>
             {isAlreadySubmitted ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3.5 py-1 text-xs font-black text-emerald-700 border border-emerald-200 shadow-2xs">
-                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                PV Officiel Déposé
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700">
+                <CheckCircle2 className="h-3.5 w-3.5 text-[#1b365d]" strokeWidth={1.75} />
+                Rapport déposé
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3.5 py-1 text-xs font-black text-amber-800 border border-amber-200 shadow-2xs">
-                <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse" />
-                Mandat Contradictoire Actif
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600">
+                <Clock className="h-3.5 w-3.5" strokeWidth={1.75} />
+                Mandat actif
               </span>
             )}
             <Button
               variant="outline"
               size="sm"
               onClick={() => window.print()}
-              className="gap-1.5 text-xs font-bold border-slate-300 hover:bg-slate-50 cursor-pointer"
+              className="h-8 gap-1.5 text-xs"
             >
-              <Printer className="h-3.5 w-3.5 text-slate-600" /> Imprimer PV
+              <Printer className="h-3.5 w-3.5" strokeWidth={1.75} />
+              Imprimer
             </Button>
           </div>
         </div>
       </header>
 
-      {/* Main Content Container */}
-      <main className="mx-auto max-w-7xl px-4 pt-6 sm:px-6 space-y-6">
-        {/* Header Institutionnel Haut de Gamme (Style Dossier Judiciaire & Assurantiel) */}
-        <div className="rounded-3xl bg-slate-900 text-white p-6 sm:p-8 shadow-xl border border-slate-800 relative overflow-hidden print:bg-white print:text-black print:border-none print:shadow-none print:p-0">
-          <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-lg bg-blue-500/20 px-3 py-1 text-xs font-mono font-black text-blue-300 border border-blue-400/30">
-                  RÉFÉRENCE SINISTRE : {claim.reference || 'SINISTRE'}
-                </span>
-                <span className="rounded-lg bg-white/10 px-2.5 py-1 text-xs font-bold text-slate-300 border border-white/10">
-                  SECTION CORPOREL & MATÉRIEL
-                </span>
-                <span className="rounded-lg bg-white/10 px-2.5 py-1 text-xs font-mono text-slate-300">
-                  POLICE : {claim.policy_number || 'CONTRAT ACTIF'}
-                </span>
+      <main className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-6">
+        <section className="rounded-xl border border-slate-200 bg-white px-5 py-5 sm:px-6">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+            <div className="min-w-0 space-y-3">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                <span className="font-medium text-[#1b365d]">{claim.reference || 'Sinistre'}</span>
+                <span className="text-slate-300">·</span>
+                <span>{claim.vehicle?.immatriculation || 'Immatriculation N/A'}</span>
+                {claim.policy_number ? (
+                  <>
+                    <span className="text-slate-300">·</span>
+                    <span>Police {claim.policy_number}</span>
+                  </>
+                ) : null}
               </div>
-              <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white print:text-black">
-                Mission d'Expertise Automobile Contradictoire
+              <h1 className="text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl">
+                {readOnlySummary ? 'Résumé de l\u2019expertise' : 'Mission d\u2019expertise automobile'}
               </h1>
-              <p className="text-xs sm:text-sm text-slate-300 max-w-3xl leading-relaxed print:text-slate-600">
-                Mandat délivré à l'ordre de <strong className="text-white font-black">{expertName || claim.expert_name || 'Cabinet d\'expertise agréé'}</strong> en application des articles 230 à 235 du Code CIMA. Établissement du procès-verbal contradictoire, vérification des points d'impact et arrêté du montant des réparations.
+              <p className="max-w-2xl text-sm leading-relaxed text-slate-500">
+                {readOnlySummary
+                  ? `Procès-verbal enregistré le ${submittedAtLabel}. Consultez le détail ci-dessous ou réimprimez le document.`
+                  : `Mandat délivré à ${assignedExpert}. Constat des dégâts, chiffrage des réparations et procès-verbal.`}
               </p>
             </div>
 
-            <div className="rounded-2xl bg-white/10 p-5 border border-white/15 backdrop-blur-md shrink-0 flex flex-col justify-center text-left md:text-right print:hidden">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-300">Chiffrage retenu</p>
-              <p className="text-2xl sm:text-3xl font-black text-amber-300 mt-1">
-                {formatFCFA(totals.totalTtc > 0 ? totals.totalTtc : claim.chiffrage_expert)}
+            <div className="shrink-0 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 lg:min-w-[220px] lg:text-right">
+              <p className="text-xs text-slate-500">Chiffrage retenu</p>
+              <p className="mt-0.5 text-xl font-semibold text-[#1b365d]">{formatFCFA(displayAmount)}</p>
+              <p className="mt-1 text-xs text-slate-500">
+                VAVS {formatFCFA(numericValeurVenale || claim.valeur_venale)}
+                {veiRatio > 0 ? ` · ${veiRatio}%` : ''}
               </p>
-              <div className="mt-2 flex items-center md:justify-end gap-2 text-xs font-bold text-slate-300">
-                <span>VAVS : {formatFCFA(numericValeurVenale || claim.valeur_venale)}</span>
-                <span>•</span>
-                <span className={veiRatio >= 75 ? 'text-rose-400' : 'text-emerald-400'}>
-                  Ratio : {veiRatio > 0 ? `${veiRatio}%` : '—'}
-                </span>
-              </div>
             </div>
           </div>
-        </div>
+        </section>
 
-        {/* Bannière d'alerte si déjà déposé avec possibilité de modifier */}
-        {isAlreadySubmitted && !isEditingReport && (
-          <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-xs print:hidden">
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-xl bg-emerald-600 text-white shadow-2xs">
-                <FileCheck2 className="h-5 w-5" />
-              </div>
+        {readOnlySummary && (
+          <div className="flex flex-col gap-4 rounded-xl border border-emerald-200 bg-emerald-50/80 px-5 py-4 sm:flex-row sm:items-center sm:justify-between print:hidden">
+            <div className="flex items-start gap-3">
+              <FileCheck2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700" strokeWidth={1.75} />
               <div>
-                <h3 className="text-sm font-extrabold text-emerald-950">
-                  Procès-Verbal d'Expertise validé et enregistré
-                </h3>
-                <p className="text-xs text-emerald-800 mt-0.5">
-                  Ce dossier a été certifié conforme au Code CIMA. Le chiffrage de <strong className="font-black">{formatFCFA(claim.chiffrage_expert || totals.totalTtc)}</strong> a été transmis à la compagnie pour l'émission des règlements.
+                <p className="text-sm font-semibold text-slate-900">Expertise transmise à Bethel Insurance</p>
+                <p className="mt-0.5 text-sm text-slate-600">
+                  Montant retenu : {formatFCFA(claim.chiffrage_expert || displayAmount)} · Réf. {claim.reference}
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setIsEditingReport(true)}
-                className="text-xs font-bold border-emerald-300 text-emerald-900 bg-white hover:bg-emerald-100 cursor-pointer"
-              >
-                Rectifier l'expertise
-              </Button>
-              <Button
-                size="sm"
-                onClick={() => setCurrentStep(4)}
-                className="text-xs font-black bg-emerald-700 hover:bg-emerald-800 text-white cursor-pointer"
-              >
-                Consulter le PV Officiel
-              </Button>
-            </div>
+            <Button
+              size="lg"
+              onClick={() => window.print()}
+              className="h-11 gap-2 bg-[#1b365d] px-5 hover:bg-[#152a4a]"
+            >
+              <Printer className="h-4 w-4" strokeWidth={1.75} />
+              Réimprimer le procès-verbal
+            </Button>
           </div>
         )}
 
-        {/* STEPPER PROGRESSIF PROFESSIONNEL (4 ÉTAPES) */}
-        <div className="bg-white rounded-2xl border border-slate-200/90 p-3 sm:p-4 shadow-xs print:hidden">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-            {[
-              {
-                step: 1,
-                title: '1. Identification & Pièces',
-                desc: 'VIN, Châssis & Concordance',
-                icon: Car,
-              },
-              {
-                step: 2,
-                title: '2. Chiffrage Analytique',
-                desc: 'Devis détaillé & Vétusté CIMA',
-                icon: Wrench,
-              },
-              {
-                step: 3,
-                title: '3. Analyse VEI & Ratio',
-                desc: 'VAVS, Épave & Sécurité',
-                icon: AlertTriangle,
-              },
-              {
-                step: 4,
-                title: '4. PV Officiel & Signature',
-                desc: 'Attestation & Transmission',
-                icon: FileCheck2,
-              },
-            ].map((st) => {
-              const isActive = currentStep === st.step
-              const isPassed = currentStep > st.step
-              const IconComp = st.icon
-
+        {showWizard && (
+        <nav className="rounded-xl border border-slate-200 bg-white px-3 py-3 print:hidden sm:px-4">
+          <ol className="grid grid-cols-2 gap-1 md:grid-cols-4">
+            {STEPS.map((st, idx) => {
+              const isActive = currentStep === st.n
+              const isPassed = currentStep > st.n
+              const Icon = st.icon
               return (
-                <button
-                  key={st.step}
-                  type="button"
-                  onClick={() => setCurrentStep(st.step as 1 | 2 | 3 | 4)}
-                  className={`flex items-center gap-3 p-3 rounded-xl text-left transition-all cursor-pointer ${
-                    isActive
-                      ? 'bg-slate-900 text-white shadow-sm ring-2 ring-slate-900'
-                      : isPassed
-                      ? 'bg-slate-50 text-slate-800 hover:bg-slate-100 border border-slate-200/60'
-                      : 'bg-transparent text-slate-400 hover:bg-slate-50'
-                  }`}
-                >
-                  <div
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg font-black text-xs transition-colors ${
-                      isActive
-                        ? 'bg-amber-400 text-slate-950 font-black'
-                        : isPassed
-                        ? 'bg-emerald-100 text-emerald-800'
-                        : 'bg-slate-100 text-slate-500'
+                <li key={st.n}>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentStep(st.n)}
+                    className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left transition-colors ${
+                      isActive ? 'bg-slate-100' : 'hover:bg-slate-50'
                     }`}
                   >
-                    {isPassed ? <Check className="h-4 w-4" /> : <IconComp className="h-4 w-4" />}
-                  </div>
-                  <div className="min-w-0">
-                    <p className={`text-xs font-black truncate ${isActive ? 'text-white' : 'text-slate-900'}`}>
-                      {st.title}
-                    </p>
-                    <p className={`text-[11px] truncate ${isActive ? 'text-slate-300' : 'text-slate-500'}`}>
-                      {st.desc}
-                    </p>
-                  </div>
-                </button>
+                    <span
+                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
+                        isActive
+                          ? 'bg-[#1b365d] text-white'
+                          : isPassed
+                            ? 'bg-slate-800 text-white'
+                            : 'bg-slate-100 text-slate-500'
+                      }`}
+                    >
+                      {isPassed ? <Check className="h-4 w-4" strokeWidth={2} /> : idx + 1}
+                    </span>
+                    <span className="min-w-0">
+                      <span className={`block truncate text-sm font-medium ${isActive ? 'text-slate-900' : 'text-slate-600'}`}>
+                        {st.label}
+                      </span>
+                      <span className="hidden items-center gap-1 text-xs text-slate-400 sm:flex">
+                        <Icon className="h-3 w-3" strokeWidth={1.75} />
+                        Étape {st.n}
+                      </span>
+                    </span>
+                  </button>
+                </li>
               )
             })}
-          </div>
-        </div>
+          </ol>
+        </nav>
+        )}
 
-        {/* ----------------------------------------------------------------- */}
-        {/* ÉTAPE 1 : IDENTIFICATION, CONCORDANCE & DOSSIER PIÈCES           */}
-        {/* ----------------------------------------------------------------- */}
-        {currentStep === 1 && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* Colonne Gauche : Identification Technique & Circonstances */}
-            <div className="space-y-6 lg:col-span-7">
-              {/* Card 1 : Vérification Technique du Véhicule */}
-              <Card className="rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden">
-                <CardHeader className="border-b border-slate-100 bg-slate-50/70 py-3.5 px-5">
-                  <div className="flex items-center justify-between">
-                    <CardTitle className="text-sm font-black text-slate-900 flex items-center gap-2">
-                      <div className="p-1.5 rounded-lg bg-blue-50 text-blue-700 border border-blue-100">
-                        <Car className="h-4 w-4" />
-                      </div>
-                      Vérification Technique du Véhicule Examiné
-                    </CardTitle>
-                    <span className="font-mono text-xs font-black bg-slate-900 text-white px-3 py-1 rounded-lg">
-                      {claim.vehicle?.immatriculation || 'IMMATRICULATION N/A'}
-                    </span>
-                  </div>
-                </CardHeader>
-                <CardContent className="p-5 space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="text-[11px] font-black text-slate-700 uppercase tracking-wider block mb-1">
-                        Marque, Modèle & Version
-                      </label>
+        {showWizard && currentStep === 1 && (
+          <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
+            <div className="space-y-5 lg:col-span-7">
+              <Panel
+                title="Véhicule"
+                icon={Car}
+                action={
+                  <span className="rounded-md bg-slate-100 px-2 py-1 font-mono text-xs font-medium text-slate-700">
+                    {claim.vehicle?.immatriculation || 'N/A'}
+                  </span>
+                }
+              >
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <Field label="Marque et modèle">
+                    <Input value={claim.vehicle?.marque_modele || ''} disabled className="h-10 bg-slate-50" />
+                  </Field>
+                  <Field label="N° de châssis (VIN)" required>
+                    <Input
+                      placeholder="VF33C9HR8HS123456"
+                      value={vin}
+                      onChange={(e) => setVin(e.target.value.toUpperCase())}
+                      className="h-10 font-mono uppercase"
+                    />
+                  </Field>
+                  <Field label="Kilométrage" required>
+                    <div className="relative">
                       <Input
-                        value={claim.vehicle?.marque_modele || ''}
-                        disabled
-                        className="bg-slate-50 text-slate-800 font-bold"
+                        placeholder="84500"
+                        value={kilometrage}
+                        onChange={(e) => setKilometrage(e.target.value)}
+                        className="h-10 pr-12"
                       />
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400">km</span>
                     </div>
-                    <div>
-                      <label className="text-[11px] font-black text-slate-700 uppercase tracking-wider block mb-1">
-                        Numéro de Châssis (VIN) vérifié *
-                      </label>
-                      <Input
-                        placeholder="Ex: VF33C9HR8HS123456"
-                        value={vin}
-                        onChange={(e) => setVin(e.target.value.toUpperCase())}
-                        className="font-mono uppercase font-extrabold tracking-wider"
-                      />
-                    </div>
-                  </div>
+                  </Field>
+                  <Field label="Énergie">
+                    <select value={energie} onChange={(e) => setEnergie(e.target.value)} className={SELECT_CLASS}>
+                      <option value="Essence">Essence</option>
+                      <option value="Diesel">Diesel</option>
+                      <option value="Hybride">Hybride</option>
+                      <option value="Électrique">Électrique</option>
+                    </select>
+                  </Field>
+                  <Field label="Genre">
+                    <select value={genreVehicule} onChange={(e) => setGenreVehicule(e.target.value)} className={SELECT_CLASS}>
+                      <option value="VP - Véhicule Particulier">Véhicule particulier</option>
+                      <option value="VU - Véhicule Utilitaire">Véhicule utilitaire</option>
+                      <option value="PL - Poids Lourd / Transport">Poids lourd</option>
+                      <option value="2R - Moto / Deux-roues">Deux-roues</option>
+                    </select>
+                  </Field>
+                </div>
+              </Panel>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <div>
-                      <label className="text-[11px] font-black text-slate-700 uppercase tracking-wider block mb-1">
-                        Kilométrage au compteur *
-                      </label>
-                      <div className="relative">
-                        <Input
-                          placeholder="Ex: 84500"
-                          value={kilometrage}
-                          onChange={(e) => setKilometrage(e.target.value)}
-                          className="font-black pr-12"
-                        />
-                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
-                          KM
-                        </span>
-                      </div>
+              <Panel title="Concordance des dégâts" icon={ClipboardList}>
+                <div className="space-y-4">
+                  <Field label="Concordance avec la déclaration" required>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                      {(
+                        [
+                          { val: 'CONCORDANT' as const, label: 'Concordant', desc: 'Chocs compatibles' },
+                          { val: 'PARTIEL' as const, label: 'Partielle', desc: 'Traces antérieures' },
+                          { val: 'NON_CONCORDANT' as const, label: 'Non concordant', desc: 'Incompatible' },
+                        ]
+                      ).map((opt) => {
+                        const selected = concordance === opt.val
+                        return (
+                          <button
+                            key={opt.val}
+                            type="button"
+                            onClick={() => setConcordance(opt.val)}
+                            className={`rounded-lg border px-3 py-2.5 text-left transition-colors ${
+                              selected
+                                ? 'border-[#1b365d] bg-[#1b365d] text-white'
+                                : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                            }`}
+                          >
+                            <span className="flex items-center gap-1.5 text-sm font-medium">
+                              {selected ? <Check className="h-3.5 w-3.5" strokeWidth={2} /> : null}
+                              {opt.label}
+                            </span>
+                            <span className={`mt-0.5 block text-xs ${selected ? 'text-white/80' : 'text-slate-500'}`}>
+                              {opt.desc}
+                            </span>
+                          </button>
+                        )
+                      })}
                     </div>
+                  </Field>
 
-                    <div>
-                      <label className="text-[11px] font-black text-slate-700 uppercase tracking-wider block mb-1">
-                        Motorisation / Énergie
-                      </label>
-                      <select
-                        value={energie}
-                        onChange={(e) => setEnergie(e.target.value)}
-                        className="h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                      >
-                        <option value="Essence">Essence</option>
-                        <option value="Diesel">Diesel</option>
-                        <option value="Hybride">Hybride</option>
-                        <option value="Électrique">100% Électrique</option>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <Field label="Point d'impact">
+                      <select value={pointChoc} onChange={(e) => setPointChoc(e.target.value)} className={SELECT_CLASS}>
+                        <option value="Face avant">Face avant</option>
+                        <option value="3/4 Avant Droit">3/4 avant droit</option>
+                        <option value="3/4 Avant Gauche">3/4 avant gauche</option>
+                        <option value="Flanc Droit">Flanc droit</option>
+                        <option value="Flanc Gauche">Flanc gauche</option>
+                        <option value="Face arrière">Face arrière</option>
+                        <option value="Soubassement">Soubassement</option>
+                        <option value="Chocs multiples">Chocs multiples</option>
                       </select>
-                    </div>
-
-                    <div>
-                      <label className="text-[11px] font-black text-slate-700 uppercase tracking-wider block mb-1">
-                        Genre Véhicule CIMA
-                      </label>
-                      <select
-                        value={genreVehicule}
-                        onChange={(e) => setGenreVehicule(e.target.value)}
-                        className="h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                      >
-                        <option value="VP - Véhicule Particulier">VP - Véhicule Particulier</option>
-                        <option value="VU - Véhicule Utilitaire">VU - Véhicule Utilitaire</option>
-                        <option value="PL - Poids Lourd / Transport">PL - Transport Marchandises</option>
-                        <option value="2R - Moto / Deux-roues">2R - Deux-roues</option>
-                      </select>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-
-              {/* Card 2 : Examen de Concordance & Imputabilité */}
-              <Card className="rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden">
-                <CardHeader className="border-b border-slate-100 bg-slate-50/70 py-3.5 px-5">
-                  <CardTitle className="text-sm font-black text-slate-900 flex items-center gap-2">
-                    <div className="p-1.5 rounded-lg bg-amber-50 text-amber-700 border border-amber-100">
-                      <ShieldAlert className="h-4 w-4" />
-                    </div>
-                    Examen de Concordance & Imputabilité des Dégâts
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="p-5 space-y-4">
-                  {/* Verdict Concordance */}
-                  <div>
-                    <label className="text-[11px] font-black text-slate-700 uppercase tracking-wider block mb-2">
-                      Concordance entre le récit du sinistre et les déformations physiques *
-                    </label>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                      {[
-                        {
-                          val: 'CONCORDANT',
-                          label: 'Dégâts Concordants',
-                          desc: 'Chocs compatibles avec la déclaration',
-                          color: 'bg-emerald-50 text-emerald-800 border-emerald-300',
-                          active: 'bg-emerald-600 text-white border-emerald-600',
-                        },
-                        {
-                          val: 'PARTIEL',
-                          label: 'Concordance Partielle',
-                          desc: 'Traces antérieures relevées',
-                          color: 'bg-amber-50 text-amber-800 border-amber-300',
-                          active: 'bg-amber-600 text-white border-amber-600',
-                        },
-                        {
-                          val: 'NON_CONCORDANT',
-                          label: 'Non Concordant',
-                          desc: 'Incompatibilité matérielle manifeste',
-                          color: 'bg-rose-50 text-rose-800 border-rose-300',
-                          active: 'bg-rose-600 text-white border-rose-600',
-                        },
-                      ].map((opt) => (
-                        <button
-                          key={opt.val}
-                          type="button"
-                          onClick={() => setConcordance(opt.val as any)}
-                          className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
-                            concordance === opt.val ? opt.active : opt.color
-                          }`}
-                        >
-                          <span className="text-xs font-black block">{opt.label}</span>
-                          <span className="text-[10px] block opacity-90 mt-0.5">{opt.desc}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Point de choc principal & État circulation */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="text-[11px] font-black text-slate-700 uppercase tracking-wider block mb-1">
-                        Point d'impact principal
-                      </label>
-                      <select
-                        value={pointChoc}
-                        onChange={(e) => setPointChoc(e.target.value)}
-                        className="h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                      >
-                        <option value="Face avant">Face avant centrale</option>
-                        <option value="3/4 Avant Droit">3/4 Avant Droit</option>
-                        <option value="3/4 Avant Gauche">3/4 Avant Gauche</option>
-                        <option value="Flanc Droit">Flanc / Portières Droites</option>
-                        <option value="Flanc Gauche">Flanc / Portières Gauches</option>
-                        <option value="Face arrière">Face arrière / Coffre</option>
-                        <option value="Soubassement">Soubassement / Train roulant</option>
-                        <option value="Chocs multiples">Chocs multiples en chaîne</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="text-[11px] font-black text-slate-700 uppercase tracking-wider block mb-1">
-                        Aptitude à la circulation
-                      </label>
+                    </Field>
+                    <Field label="Aptitude à circuler">
                       <select
                         value={etatCirculation}
-                        onChange={(e) => setEtatCirculation(e.target.value as any)}
-                        className="h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                        onChange={(e) => setEtatCirculation(e.target.value as typeof etatCirculation)}
+                        className={SELECT_CLASS}
                       >
-                        <option value="ROULANT">Véhicule roulant par ses propres moyens</option>
-                        <option value="NON_ROULANT">Non roulant (Dégâts mécaniques / Remorqué)</option>
-                        <option value="VGE_DANGER">VGE - Danger immédiat (Organe de sécurité touché)</option>
+                        <option value="ROULANT">Roulant</option>
+                        <option value="NON_ROULANT">Non roulant</option>
+                        <option value="VGE_DANGER">VGE — danger immédiat</option>
                       </select>
-                    </div>
+                    </Field>
                   </div>
 
-                  <div>
-                    <label className="text-[11px] font-black text-slate-700 uppercase tracking-wider block mb-1">
-                      Observations sur l'imputabilité matérielle
-                    </label>
+                  <Field label="Observations">
                     <textarea
                       rows={3}
-                      placeholder="Indiquez la cohérence avec les traces de peinture du tiers, hauteur des boucliers, déformations élastiques ou plastiques..."
+                      placeholder="Cohérence des traces, hauteur des impacts, déformations…"
                       value={concordanceNotes}
                       onChange={(e) => setConcordanceNotes(e.target.value)}
-                      className="w-full rounded-xl border border-slate-300 p-3 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 font-medium"
+                      className={TEXTAREA_CLASS}
                     />
-                  </div>
-                </CardContent>
-              </Card>
+                  </Field>
+                </div>
+              </Panel>
             </div>
 
-            {/* Colonne Droite : Dossier Photos & Constat */}
-            <div className="space-y-6 lg:col-span-5">
-              {/* Card 3 : Photos des dégâts */}
-              <Card className="rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden">
-                <CardHeader className="border-b border-slate-100 bg-slate-50/70 py-3.5 px-5 flex flex-row items-center justify-between">
-                  <CardTitle className="text-sm font-black text-slate-900 flex items-center gap-2">
-                    <div className="p-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-100">
-                      <Eye className="h-4 w-4" />
-                    </div>
-                    Dossier Photographique ({photos.length})
-                  </CardTitle>
-                  <span className="text-[11px] text-slate-400 font-medium">Zoom Lightbox</span>
-                </CardHeader>
-                <CardContent className="p-5">
-                  {photos.length === 0 ? (
-                    <div className="rounded-2xl border border-dashed border-slate-200 py-10 text-center text-xs text-slate-400">
-                      Aucune photo téléversée pour ce dossier.
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-2 gap-3">
-                      {photos.map((doc) => (
-                        <div
-                          key={doc.id}
-                          onClick={() => setZoomPhotoUrl(doc.file_url)}
-                          className="group relative aspect-4/3 overflow-hidden rounded-xl border border-slate-200 bg-slate-900 cursor-pointer shadow-2xs hover:shadow-md transition-all"
-                        >
-                          <img
-                            src={doc.file_url}
-                            alt={doc.doc_type || 'Photo sinistre'}
-                            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105 opacity-90 group-hover:opacity-100"
-                          />
-                          <div className="absolute inset-0 bg-linear-to-t from-slate-950/80 via-transparent to-transparent flex items-end justify-between p-2">
-                            <span className="text-[10px] font-bold text-white truncate">
-                              {doc.doc_type || 'Photo dégâts'}
-                            </span>
-                            <Maximize2 className="h-3 w-3 text-white/80 shrink-0" />
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {otherDocs.length > 0 && (
-                    <div className="mt-4 pt-4 border-t border-slate-100 space-y-1.5">
-                      <p className="text-[11px] font-black uppercase tracking-wider text-slate-400">
-                        Pièces annexées ({otherDocs.length})
-                      </p>
-                      {otherDocs.map((doc) => (
-                        <a
-                          key={doc.id}
-                          href={doc.file_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs font-bold text-slate-700"
-                        >
-                          <span className="flex items-center gap-2 truncate">
-                            <FileSpreadsheet className="h-4 w-4 text-blue-600 shrink-0" />
-                            <span className="truncate">{doc.file_name || doc.doc_type}</span>
-                          </span>
-                          <span className="text-blue-700 text-[11px] shrink-0 font-black">Consulter</span>
-                        </a>
-                      ))}
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-
-              {/* Card 4 : Déclaration Assuré & Localisation GPS */}
-              <Card className="rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden">
-                <CardHeader className="border-b border-slate-100 bg-slate-50/70 py-3.5 px-5">
-                  <CardTitle className="text-sm font-black text-slate-900 flex items-center gap-2">
-                    <FileText className="h-4 w-4 text-indigo-600" />
-                    Déclaration & Lieu du Sinistre
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="p-5 space-y-3">
-                  <div className="text-xs space-y-1">
-                    <p className="text-slate-500 font-medium">
-                      Date : <strong className="text-slate-800">{formatDate(claim.incident_at)}</strong>
-                    </p>
-                    <p className="text-slate-500 font-medium">
-                      Lieu : <strong className="text-slate-800">{claim.location || 'Non précisé'}</strong>
-                    </p>
+            <div className="space-y-5 lg:col-span-5">
+              <Panel
+                title="Photos"
+                icon={Camera}
+                action={<span className="text-xs text-slate-400">{photos.length}</span>}
+              >
+                {photos.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-slate-200 py-10 text-sm text-slate-400">
+                    <ImageIcon className="mb-2 h-5 w-5" strokeWidth={1.5} />
+                    Aucune photo pour ce dossier
                   </div>
-
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-800 leading-relaxed italic">
-                    « {claim.description || claim.title || 'Déclaration enregistrée auprès des services de Bethel Comprehensive Insurance.'} »
-                  </div>
-
-                  {claim.gps_lat != null && claim.gps_lng != null && (
-                    <div className="pt-2">
-                      <div className="rounded-xl overflow-hidden border border-slate-200">
-                        <SinistreMapPreview
-                          lat={claim.gps_lat}
-                          lng={claim.gps_lng}
-                          reference={claim.reference || 'Sinistre'}
-                          address={claim.location || undefined}
+                ) : (
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {photos.map((doc) => (
+                      <button
+                        key={doc.id}
+                        type="button"
+                        onClick={() => setZoomPhotoUrl(resolveExpertDocUrl(doc))}
+                        className="group relative aspect-4/3 overflow-hidden rounded-lg border border-slate-200 bg-slate-100"
+                      >
+                        <img
+                          src={resolveExpertDocUrl(doc)}
+                          alt={doc.doc_type || 'Photo sinistre'}
+                          className="h-full w-full object-cover"
                         />
-                      </div>
+                        <span className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-slate-900/55 px-2 py-1.5 text-[11px] text-white">
+                          <span className="truncate">{doc.doc_type || 'Photo'}</span>
+                          <Maximize2 className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {otherDocs.length > 0 && (
+                  <div className="mt-4 space-y-1.5 border-t border-slate-100 pt-4">
+                    <p className="mb-2 text-xs font-medium text-slate-500">Pièces jointes</p>
+                    {otherDocs.map((doc) => (
+                      <a
+                        key={doc.id}
+                        href={resolveExpertDocUrl(doc)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          <FileSpreadsheet className="h-4 w-4 shrink-0 text-slate-400" strokeWidth={1.75} />
+                          <span className="truncate">{doc.file_name || doc.doc_type}</span>
+                        </span>
+                        <span className="shrink-0 text-xs text-[#1b365d]">Ouvrir</span>
+                      </a>
+                    ))}
+                  </div>
+                )}
+              </Panel>
+
+              <Panel title="Déclaration" icon={FileText}>
+                <div className="space-y-3 text-sm">
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-slate-500">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Calendar className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      {formatDate(claim.incident_at)}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <MapPin className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      {claim.location || 'Lieu non précisé'}
+                    </span>
+                  </div>
+                  <p className="rounded-lg bg-slate-50 px-3 py-2.5 text-sm leading-relaxed text-slate-700">
+                    {claim.description || claim.title || 'Déclaration enregistrée.'}
+                  </p>
+                  {claim.gps_lat != null && claim.gps_lng != null && (
+                    <div className="overflow-hidden rounded-lg border border-slate-200">
+                      <SinistreMapPreview
+                        lat={claim.gps_lat}
+                        lng={claim.gps_lng}
+                        reference={claim.reference || 'Sinistre'}
+                        address={claim.location || undefined}
+                      />
                     </div>
                   )}
-                </CardContent>
-              </Card>
+                </div>
+              </Panel>
 
-              {/* Bouton Suivant Étape 2 */}
-              <div className="pt-2">
-                <Button
-                  onClick={() => setCurrentStep(2)}
-                  className="w-full h-12 bg-slate-900 hover:bg-slate-800 text-white font-black text-sm flex items-center justify-center gap-2 rounded-xl shadow-md cursor-pointer"
-                >
-                  Continuer vers le Chiffrage Analytique (Étape 2) <ChevronRight className="h-4 w-4" />
-                </Button>
-              </div>
+              <Button
+                onClick={() => setCurrentStep(2)}
+                className="h-11 w-full bg-[#1b365d] text-sm font-medium hover:bg-[#152a4a]"
+              >
+                Continuer
+                <ChevronRight className="ml-1 h-4 w-4" strokeWidth={1.75} />
+              </Button>
             </div>
           </div>
         )}
 
-        {/* ----------------------------------------------------------------- */}
-        {/* ÉTAPE 2 : CHIFFRAGE ANALYTIQUE CIMA (TABLEAU DES LIGNES)         */}
-        {/* ----------------------------------------------------------------- */}
-        {currentStep === 2 && (
-          <div className="space-y-6">
-            {/* Barre d'outils et Gabarits rapides */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
-                  <Wrench className="h-4 w-4 text-blue-600" />
-                  Devis Contradictoire Détaillé (Pièces, Tôlerie, Peinture & Ingrédients)
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Ventilation poste par poste avec calcul automatique de la vétusté sur pièces d'usure.
-                </p>
-              </div>
-
-              {/* Gabarits Rapides */}
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[11px] font-black uppercase text-slate-400">Gabarits rapides :</span>
+        {showWizard && currentStep === 2 && (
+          <div className="space-y-5">
+            <Panel title="Devis de réparation" icon={Wrench}>
+              <div className="mb-4 flex flex-wrap items-center gap-2">
+                <span className="text-xs text-slate-500">Gabarits</span>
                 {Object.entries(TEMPLATES_CHIFFRAGE).map(([k, tpl]) => (
                   <Button
                     key={k}
                     variant="outline"
                     size="sm"
                     onClick={() => handleApplyTemplate(k)}
-                    className="text-xs font-bold border-slate-200 hover:bg-blue-50 hover:text-blue-700 cursor-pointer"
+                    className="h-8 text-xs"
                   >
-                    <Plus className="h-3 w-3 mr-1" /> {tpl.label.split('(')[0].trim()}
+                    <Plus className="mr-1 h-3 w-3" strokeWidth={1.75} />
+                    {tpl.label}
                   </Button>
                 ))}
               </div>
-            </div>
 
-            {/* Tableau Interactif des Postes de Chiffrage */}
-            <Card className="rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs text-slate-700 border-collapse">
-                  <thead className="bg-slate-900 text-white text-[11px] font-black uppercase tracking-wider">
+              <div className="-mx-5 overflow-x-auto">
+                <table className="w-full min-w-[820px] text-left text-sm">
+                  <thead className="border-y border-slate-100 bg-slate-50 text-xs font-medium uppercase tracking-wide text-slate-500">
                     <tr>
-                      <th className="py-3 px-3 w-32">Poste</th>
-                      <th className="py-3 px-3 min-w-[200px]">Désignation de la pièce / Opération</th>
-                      <th className="py-3 px-3 w-28">Réf OEM</th>
-                      <th className="py-3 px-2 w-16 text-center">Qté</th>
-                      <th className="py-3 px-3 w-28 text-right">Prix Unitaire</th>
-                      <th className="py-3 px-2 w-20 text-center">M.O (h)</th>
-                      <th className="py-3 px-2 w-20 text-center">Vétusté %</th>
-                      <th className="py-3 px-3 w-32 text-right">Total Poste</th>
-                      <th className="py-3 px-2 w-12 text-center"></th>
+                      <th className="px-4 py-2.5 font-medium">Poste</th>
+                      <th className="px-3 py-2.5 font-medium">Désignation</th>
+                      <th className="px-3 py-2.5 font-medium">Réf.</th>
+                      <th className="px-2 py-2.5 text-center font-medium">Qté</th>
+                      <th className="px-3 py-2.5 text-right font-medium">P.U.</th>
+                      <th className="px-2 py-2.5 text-center font-medium">M.O. h</th>
+                      <th className="px-2 py-2.5 text-center font-medium">Vét. %</th>
+                      <th className="px-3 py-2.5 text-right font-medium">Total</th>
+                      <th className="w-10 px-2 py-2.5" />
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {lineItems.map((item, index) => {
+                    {lineItems.map((item) => {
                       const qte = item.quantite || 1
                       const brutPieces = (item.prixUnitaire || 0) * qte
                       const vetuste = brutPieces * ((item.vetusteTaux || 0) / 100)
@@ -1311,105 +1216,88 @@ export default function ExpertClaimPortalPage({
                       const totalLigne = netPieces + mo
 
                       return (
-                        <tr key={item.id} className="hover:bg-slate-50/80 transition-colors">
-                          {/* Catégorie */}
-                          <td className="p-2.5">
+                        <tr key={item.id}>
+                          <td className="px-4 py-2">
                             <select
                               value={item.type}
                               onChange={(e) => handleUpdateLine(item.id, 'type', e.target.value)}
-                              className="w-full h-8 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-black text-slate-800"
+                              className="h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-xs text-slate-700"
                             >
-                              <option value="PIECE">Pièce Neuve</option>
+                              <option value="PIECE">Pièce</option>
                               <option value="TOLERIE">Tôlerie</option>
                               <option value="PEINTURE">Peinture</option>
                               <option value="MECANIQUE">Mécanique</option>
-                              <option value="CONTROLE">Contrôle / Marbre</option>
+                              <option value="CONTROLE">Contrôle</option>
                             </select>
                           </td>
-
-                          {/* Désignation */}
-                          <td className="p-2.5">
+                          <td className="px-3 py-2">
                             <Input
-                              placeholder="Ex: Pare-chocs avant, Aile AVG..."
+                              placeholder="Désignation"
                               value={item.designation}
                               onChange={(e) => handleUpdateLine(item.id, 'designation', e.target.value)}
-                              className="h-8 text-xs font-bold text-slate-900"
+                              className="h-9 rounded-md text-sm"
                             />
                           </td>
-
-                          {/* Réf OEM */}
-                          <td className="p-2.5">
+                          <td className="px-3 py-2">
                             <Input
-                              placeholder="Réf OEM"
+                              placeholder="OEM"
                               value={item.refOem}
                               onChange={(e) => handleUpdateLine(item.id, 'refOem', e.target.value)}
-                              className="h-8 text-[11px] font-mono text-slate-600 uppercase"
+                              className="h-9 rounded-md font-mono text-xs uppercase"
                             />
                           </td>
-
-                          {/* Quantité */}
-                          <td className="p-2.5 text-center">
+                          <td className="px-2 py-2">
                             <Input
                               type="number"
                               min={1}
                               value={item.quantite}
                               onChange={(e) => handleUpdateLine(item.id, 'quantite', parseInt(e.target.value, 10) || 1)}
-                              className="h-8 text-xs font-black text-center"
+                              className="h-9 rounded-md text-center text-sm"
                             />
                           </td>
-
-                          {/* Prix Unitaire */}
-                          <td className="p-2.5">
+                          <td className="px-3 py-2">
                             <Input
                               type="number"
                               min={0}
                               placeholder="0"
                               value={item.prixUnitaire || ''}
                               onChange={(e) => handleUpdateLine(item.id, 'prixUnitaire', parseFloat(e.target.value) || 0)}
-                              className="h-8 text-xs font-bold text-right"
+                              className="h-9 rounded-md text-right text-sm"
                             />
                           </td>
-
-                          {/* Temps Main d'œuvre */}
-                          <td className="p-2.5 text-center">
+                          <td className="px-2 py-2">
                             <Input
                               type="number"
                               step="0.1"
                               min={0}
-                              placeholder="0.0"
+                              placeholder="0"
                               value={item.tempsMO || ''}
                               onChange={(e) => handleUpdateLine(item.id, 'tempsMO', parseFloat(e.target.value) || 0)}
-                              className="h-8 text-xs font-bold text-center"
+                              className="h-9 rounded-md text-center text-sm"
                             />
                           </td>
-
-                          {/* Vétusté % */}
-                          <td className="p-2.5 text-center">
+                          <td className="px-2 py-2">
                             <Input
                               type="number"
                               min={0}
                               max={80}
-                              placeholder="0%"
+                              placeholder="0"
                               value={item.vetusteTaux || ''}
                               onChange={(e) => handleUpdateLine(item.id, 'vetusteTaux', parseFloat(e.target.value) || 0)}
-                              className="h-8 text-xs font-bold text-center text-rose-600"
+                              className="h-9 rounded-md text-center text-sm"
                             />
                           </td>
-
-                          {/* Total Ligne */}
-                          <td className="p-2.5 text-right font-black text-slate-900 whitespace-nowrap">
+                          <td className="whitespace-nowrap px-3 py-2 text-right text-sm font-medium text-slate-900">
                             {formatFCFA(totalLigne)}
                           </td>
-
-                          {/* Suppression */}
-                          <td className="p-2.5 text-center">
+                          <td className="px-2 py-2 text-center">
                             <button
                               type="button"
                               onClick={() => handleRemoveLine(item.id)}
-                              className="text-slate-400 hover:text-rose-600 transition-colors p-1 cursor-pointer"
-                              title="Supprimer la ligne"
+                              className="p-1 text-slate-400 hover:text-red-600"
+                              title="Supprimer"
                             >
-                              <Trash2 className="h-4 w-4" />
+                              <Trash2 className="h-4 w-4" strokeWidth={1.75} />
                             </button>
                           </td>
                         </tr>
@@ -1419,158 +1307,74 @@ export default function ExpertClaimPortalPage({
                 </table>
               </div>
 
-              {/* Bouton d'ajout de ligne */}
-              <div className="p-4 border-t border-slate-100 bg-slate-50/50 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => handleAddLine('PIECE')}
-                    className="text-xs font-extrabold bg-white border-slate-300 hover:bg-slate-50 cursor-pointer"
-                  >
-                    <Plus className="h-3.5 w-3.5 mr-1 text-blue-600" /> Ajouter une pièce détachée
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button type="button" variant="outline" size="sm" onClick={() => handleAddLine('PIECE')}>
+                    <Plus className="mr-1 h-3.5 w-3.5" strokeWidth={1.75} /> Pièce
                   </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => handleAddLine('TOLERIE')}
-                    className="text-xs font-extrabold bg-white border-slate-300 hover:bg-slate-50 cursor-pointer"
-                  >
-                    <Plus className="h-3.5 w-3.5 mr-1 text-amber-600" /> Ajouter opération tôlerie
+                  <Button type="button" variant="outline" size="sm" onClick={() => handleAddLine('TOLERIE')}>
+                    <Plus className="mr-1 h-3.5 w-3.5" strokeWidth={1.75} /> Tôlerie
                   </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => handleAddLine('PEINTURE')}
-                    className="text-xs font-extrabold bg-white border-slate-300 hover:bg-slate-50 cursor-pointer"
-                  >
-                    <Plus className="h-3.5 w-3.5 mr-1 text-emerald-600" /> Ajouter peinture & apprêt
+                  <Button type="button" variant="outline" size="sm" onClick={() => handleAddLine('PEINTURE')}>
+                    <Plus className="mr-1 h-3.5 w-3.5" strokeWidth={1.75} /> Peinture
                   </Button>
                 </div>
+                <p className="text-xs text-slate-500">Taux horaire : 12 000 FCFA</p>
+              </div>
+            </Panel>
 
-                <div className="text-xs text-slate-500 font-semibold">
-                  Taux horaire de base : <strong className="text-slate-800">12 000 FCFA/h</strong>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {[
+                { label: 'Pièces nettes', value: totals.piecesNettes, hint: totals.vetusteDeduite > 0 ? `− ${formatFCFA(totals.vetusteDeduite)} vétusté` : undefined },
+                { label: 'Main-d\'œuvre', value: totals.totalMainOeuvre },
+                { label: 'Peinture', value: totals.totalPeinture },
+              ].map((box) => (
+                <div key={box.label} className="rounded-xl border border-slate-200 bg-white px-4 py-4">
+                  <p className="text-xs text-slate-500">{box.label}</p>
+                  <p className="mt-1 text-lg font-semibold text-slate-900">{formatFCFA(box.value)}</p>
+                  {box.hint ? <p className="mt-0.5 text-xs text-slate-500">{box.hint}</p> : null}
                 </div>
-              </div>
-            </Card>
-
-            {/* Récapitulatif Financier Analytique */}
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-                <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
-                  Pièces Détachées Nettes
-                </span>
-                <span className="text-xl font-black text-slate-900 mt-1 block">
-                  {formatFCFA(totals.piecesNettes)}
-                </span>
-                {totals.vetusteDeduite > 0 && (
-                  <span className="text-[11px] text-rose-600 font-bold block mt-0.5">
-                    (-{formatFCFA(totals.vetusteDeduite)} de vétusté)
-                  </span>
-                )}
-              </div>
-
-              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-                <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
-                  Main d'Œuvre Totale (Tôlerie/Méca)
-                </span>
-                <span className="text-xl font-black text-slate-900 mt-1 block">
-                  {formatFCFA(totals.totalMainOeuvre)}
-                </span>
-                <span className="text-[11px] text-slate-500 font-medium block mt-0.5">
-                  Tôlerie + Mécanique agréée
-                </span>
-              </div>
-
-              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-                <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
-                  Peinture & Ingrédients
-                </span>
-                <span className="text-xl font-black text-slate-900 mt-1 block">
-                  {formatFCFA(totals.totalPeinture)}
-                </span>
-                <span className="text-[11px] text-slate-500 font-medium block mt-0.5">
-                  Produits & application
-                </span>
-              </div>
-
-              <div className="rounded-2xl border-2 border-slate-900 bg-slate-900 text-white p-4 shadow-md">
-                <span className="text-[10px] font-black uppercase tracking-wider text-amber-300 block">
-                  TOTAL ESTIMÉ DES RÉPARATIONS (TTC)
-                </span>
-                <span className="text-2xl font-black text-white mt-1 block tracking-tight">
-                  {formatFCFA(totals.totalTtc)}
-                </span>
-                <span className="text-[11px] text-slate-300 font-medium block mt-0.5">
-                  Conforme Barème CIMA
-                </span>
+              ))}
+              <div className="rounded-xl border border-[#1b365d] bg-[#1b365d] px-4 py-4 text-white">
+                <p className="text-xs text-white/70">Total TTC</p>
+                <p className="mt-1 text-lg font-semibold">{formatFCFA(totals.totalTtc)}</p>
               </div>
             </div>
 
-            {/* Navigation Stepper */}
-            <div className="flex items-center justify-between pt-2">
-              <Button
-                variant="outline"
-                onClick={() => setCurrentStep(1)}
-                className="gap-1.5 font-bold cursor-pointer"
-              >
-                <ChevronLeft className="h-4 w-4" /> Retour Identification
+            <div className="flex items-center justify-between print:hidden">
+              <Button variant="outline" onClick={() => setCurrentStep(1)} className="gap-1.5">
+                <ChevronLeft className="h-4 w-4" strokeWidth={1.75} /> Retour
               </Button>
-              <Button
-                onClick={() => setCurrentStep(3)}
-                className="gap-1.5 bg-slate-900 hover:bg-slate-800 text-white font-black cursor-pointer"
-              >
-                Passer à l'Analyse VEI & Conclusions (Étape 3) <ChevronRight className="h-4 w-4" />
+              <Button onClick={() => setCurrentStep(3)} className="gap-1.5 bg-[#1b365d] hover:bg-[#152a4a]">
+                Continuer <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
               </Button>
             </div>
           </div>
         )}
 
-        {/* ----------------------------------------------------------------- */}
-        {/* ÉTAPE 3 : ANALYSE ÉCONOMIQUE, RATIO VEI & CONCLUSIONS            */}
-        {/* ----------------------------------------------------------------- */}
-        {currentStep === 3 && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* Colonne Gauche : Ratio VEI et Valeur Vénale */}
-            <div className="space-y-6 lg:col-span-7">
-              {/* Card Valeur Vénale Avant Sinistre (VAVS) */}
-              <Card className="rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden">
-                <CardHeader className="border-b border-slate-100 bg-slate-50/70 py-3.5 px-5">
-                  <CardTitle className="text-sm font-black text-slate-900 flex items-center gap-2">
-                    <Percent className="h-4 w-4 text-blue-600" />
-                    Détermination de la Valeur Vénale Avant Sinistre (VAVS)
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="p-5 space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="text-[11px] font-black text-slate-700 uppercase tracking-wider block mb-1">
-                        Valeur Vénale Estimée Avant Sinistre (FCFA) *
-                      </label>
+        {showWizard && currentStep === 3 && (
+          <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
+            <div className="space-y-5 lg:col-span-7">
+              <Panel title="Valeur vénale et ratio VEI" icon={Scale}>
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <Field
+                      label="Valeur vénale avant sinistre"
+                      required
+                      hint="Cote du véhicule au jour du sinistre"
+                    >
                       <div className="relative">
                         <Input
                           type="number"
-                          placeholder="Ex: 3500000"
+                          placeholder="3500000"
                           value={valeurVenale}
                           onChange={(e) => setValeurVenale(e.target.value)}
-                          className="h-11 text-base font-black pl-3 pr-16"
+                          className="h-10 pr-14"
                         />
-                        <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-black text-slate-400">
-                          FCFA
-                        </span>
+                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400">FCFA</span>
                       </div>
-                      <p className="text-[11px] text-slate-400 mt-1">
-                        Cote du véhicule sur le marché local de l'occasion au jour du sinistre.
-                      </p>
-                    </div>
-
-                    <div>
-                      <label className="text-[11px] font-black text-slate-700 uppercase tracking-wider block mb-1">
-                        Durée estimée d'immobilisation en atelier
-                      </label>
+                    </Field>
+                    <Field label="Immobilisation estimée">
                       <div className="relative">
                         <Input
                           type="number"
@@ -1578,507 +1382,417 @@ export default function ExpertClaimPortalPage({
                           placeholder="5"
                           value={dureeImmobilisation}
                           onChange={(e) => setDureeImmobilisation(e.target.value)}
-                          className="h-11 text-sm font-bold pl-3 pr-16"
+                          className="h-10 pr-14"
                         />
-                        <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
-                          Jours
-                        </span>
+                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400">jours</span>
                       </div>
-                    </div>
+                    </Field>
                   </div>
 
-                  {/* Indicateur de Ratio VEI (CIMA 75%) */}
-                  <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-4 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-black uppercase text-slate-700">
-                        Ratio Économique de Réparabilité CIMA
-                      </span>
-                      <span
-                        className={`text-sm font-black px-2.5 py-1 rounded-lg ${
-                          veiRatio >= 75
-                            ? 'bg-rose-100 text-rose-800'
-                            : veiRatio >= 50
-                            ? 'bg-amber-100 text-amber-800'
-                            : 'bg-emerald-100 text-emerald-800'
-                        }`}
-                      >
-                        {veiRatio > 0 ? `${veiRatio} %` : 'À calculer'}
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+                    <div className="mb-2 flex items-center justify-between">
+                      <span className="text-sm font-medium text-slate-700">Ratio de réparabilité</span>
+                      <span className="text-sm font-semibold text-slate-900">
+                        {veiRatio > 0 ? `${veiRatio} %` : '—'}
                       </span>
                     </div>
-
-                    {/* Barre de progression du ratio */}
-                    <div className="h-3 w-full rounded-full bg-slate-200 overflow-hidden relative">
+                    <div className="relative h-2 overflow-hidden rounded-full bg-slate-200">
                       <div
-                        className={`h-full transition-all duration-500 ${
-                          veiRatio >= 75
-                            ? 'bg-rose-600'
-                            : veiRatio >= 50
-                            ? 'bg-amber-500'
-                            : 'bg-emerald-500'
-                        }`}
+                        className="h-full bg-[#1b365d] transition-all"
                         style={{ width: `${Math.min(veiRatio, 100)}%` }}
                       />
-                      {/* Ligne seuil 75% CIMA */}
-                      <div className="absolute top-0 bottom-0 left-[75%] w-0.5 bg-rose-950 z-10" />
+                      <div className="absolute inset-y-0 left-[75%] w-px bg-slate-400" />
                     </div>
-
-                    <div className="flex justify-between text-[10px] text-slate-400 font-bold">
-                      <span>0% Économique</span>
-                      <span className="text-amber-600">50% Vigilance</span>
-                      <span className="text-rose-600">75% Seuil VEI CIMA (Perte Totale)</span>
-                      <span>100%</span>
+                    <div className="mt-2 flex justify-between text-[11px] text-slate-400">
+                      <span>0 %</span>
+                      <span>Seuil VEI 75 %</span>
+                      <span>100 %</span>
                     </div>
                   </div>
 
-                  {/* Alerte VEI si le ratio dépasse 75% */}
                   {isVeiDetected && (
-                    <div className="rounded-2xl border border-rose-300 bg-rose-50 p-4 text-xs text-rose-900 space-y-2">
-                      <div className="flex items-center gap-2 font-black text-rose-800">
-                        <AlertTriangle className="h-4 w-4 text-rose-600" />
-                        PROCÉDURE VEI DÉCLENCHÉE (Véhicule Économiquement Irréparable)
-                      </div>
-                      <p className="leading-relaxed">
-                        Le montant des réparations ({formatFCFA(totals.totalTtc)}) excède 75% de la valeur vénale ({formatFCFA(numericValeurVenale)}). Conformément au Code CIMA, le sinistre bascule en <strong>Perte Totale</strong> avec indemnisation basée sur la valeur de sauvetage.
+                    <div className="rounded-lg border border-slate-200 bg-white p-4">
+                      <p className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                        <AlertTriangle className="h-4 w-4 text-slate-500" strokeWidth={1.75} />
+                        Véhicule économiquement irréparable
                       </p>
-                      <div>
-                        <label className="text-[11px] font-black text-rose-950 uppercase tracking-wider block mb-1">
-                          Estimation de la Valeur d'Épave / Sauvetage (FCFA)
-                        </label>
-                        <Input
-                          type="number"
-                          placeholder="Ex: 400000"
-                          value={valeurEpave}
-                          onChange={(e) => setValeurEpave(e.target.value)}
-                          className="bg-white border-rose-200 text-rose-950 font-bold"
-                        />
+                      <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
+                        Les réparations ({formatFCFA(totals.totalTtc)}) dépassent 75 % de la valeur vénale ({formatFCFA(numericValeurVenale)}). Le sinistre bascule en perte totale.
+                      </p>
+                      <div className="mt-3">
+                        <Field label="Valeur d'épave / sauvetage">
+                          <Input
+                            type="number"
+                            placeholder="400000"
+                            value={valeurEpave}
+                            onChange={(e) => setValeurEpave(e.target.value)}
+                            className="h-10"
+                          />
+                        </Field>
                       </div>
                     </div>
                   )}
-                </CardContent>
-              </Card>
+                </div>
+              </Panel>
 
-              {/* Card Décision de Réparabilité & Sécurité Routière */}
-              <Card className="rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden">
-                <CardHeader className="border-b border-slate-100 bg-slate-50/70 py-3.5 px-5">
-                  <CardTitle className="text-sm font-black text-slate-900 flex items-center gap-2">
-                    <ShieldCheck className="h-4 w-4 text-emerald-600" />
-                    Décision Technique de l'Expert & Mesures de Sécurité
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="p-5 space-y-4">
-                  {/* Toggle Réparable */}
-                  <div>
-                    <label className="text-[11px] font-black text-slate-700 uppercase tracking-wider block mb-2">
-                      Avis formel sur la réparabilité physique
-                    </label>
-                    <div className="grid grid-cols-2 gap-3">
+              <Panel title="Décision technique" icon={ShieldCheck}>
+                <div className="space-y-4">
+                  <Field label="Réparabilité">
+                    <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
                         onClick={() => setReparable(true)}
-                        className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
+                        className={`rounded-lg border px-3 py-2.5 text-left text-sm transition-colors ${
                           reparable
-                            ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                            ? 'border-[#1b365d] bg-[#1b365d] text-white'
+                            : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
                         }`}
                       >
-                        <span className="text-xs font-black block">Véhicule Techniquement Réparable</span>
-                        <span className="text-[10px] opacity-80 block mt-0.5">Remise en état sans altération structurelle</span>
+                        <span className="font-medium">Réparable</span>
+                        <span className={`mt-0.5 block text-xs ${reparable ? 'text-white/75' : 'text-slate-500'}`}>
+                          Remise en état possible
+                        </span>
                       </button>
                       <button
                         type="button"
                         onClick={() => setReparable(false)}
-                        className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
+                        className={`rounded-lg border px-3 py-2.5 text-left text-sm transition-colors ${
                           !reparable
-                            ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
-                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                            ? 'border-slate-800 bg-slate-800 text-white'
+                            : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
                         }`}
                       >
-                        <span className="text-xs font-black block">Perte Totale / Irréparable</span>
-                        <span className="text-[10px] opacity-80 block mt-0.5">Destruction ou cession pour pièces</span>
+                        <span className="font-medium">Perte totale</span>
+                        <span className={`mt-0.5 block text-xs ${!reparable ? 'text-white/75' : 'text-slate-500'}`}>
+                          Irréparable ou épave
+                        </span>
                       </button>
                     </div>
-                  </div>
+                  </Field>
 
-                  {/* Toggle VGE */}
-                  <div className="flex items-center justify-between p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                    <div>
-                      <span className="text-xs font-black text-slate-900 block">
-                        Procédure VGE (Véhicule Gravement Endommagé)
+                  <label className="flex cursor-pointer items-start justify-between gap-4 rounded-lg border border-slate-200 px-4 py-3">
+                    <span>
+                      <span className="block text-sm font-medium text-slate-900">Procédure VGE</span>
+                      <span className="mt-0.5 block text-xs text-slate-500">
+                        Organes de sécurité atteints, retrait conservatoire possible.
                       </span>
-                      <span className="text-[11px] text-slate-500 font-medium block">
-                        Organes de sécurité défaillants nécessitant un retrait conservatoire de la carte grise.
-                      </span>
-                    </div>
+                    </span>
                     <input
                       type="checkbox"
                       checked={isVge}
                       onChange={(e) => setIsVge(e.target.checked)}
-                      className="h-5 w-5 rounded border-slate-300 text-rose-600 focus:ring-rose-500 cursor-pointer"
+                      className="mt-1 h-4 w-4 rounded border-slate-300 text-[#1b365d] focus:ring-[#1b365d]"
                     />
-                  </div>
-                </CardContent>
-              </Card>
+                  </label>
+                </div>
+              </Panel>
             </div>
 
-            {/* Colonne Droite : Synthèse & Conclusions Techniques */}
-            <div className="space-y-6 lg:col-span-5">
-              <Card className="rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden">
-                <CardHeader className="border-b border-slate-100 bg-slate-50/70 py-3.5 px-5">
-                  <CardTitle className="text-sm font-black text-slate-900 flex items-center gap-2">
-                    <FileText className="h-4 w-4 text-blue-600" />
-                    Conclusions & Observations Contradictoires
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="p-5 space-y-4">
-                  <div>
-                    <label className="text-[11px] font-black text-slate-700 uppercase tracking-wider block mb-1">
-                      Rapport technique motivé *
-                    </label>
-                    <textarea
-                      rows={8}
-                      placeholder="Détaillez les constatations mécaniques, réserves éventuelles lors du démontage, vérification de la géométrie, pièces de réemploi autorisées..."
-                      value={observations}
-                      onChange={(e) => setObservations(e.target.value)}
-                      className="w-full rounded-xl border border-slate-300 p-3 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 font-medium leading-relaxed"
-                    />
-                  </div>
+            <div className="space-y-5 lg:col-span-5">
+              <Panel title="Conclusions" icon={FileText}>
+                <Field label="Rapport technique" required>
+                  <textarea
+                    rows={8}
+                    placeholder="Constatations, réserves, géométrie, pièces de réemploi…"
+                    value={observations}
+                    onChange={(e) => setObservations(e.target.value)}
+                    className={TEXTAREA_CLASS}
+                  />
+                </Field>
+                <div className="mt-4 flex gap-2 rounded-lg bg-slate-50 px-3 py-3 text-sm text-slate-600">
+                  <Info className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" strokeWidth={1.75} />
+                  L&apos;expert mandaté opère en indépendance. Ses conclusions techniques fondent l&apos;estimation du préjudice.
+                </div>
+              </Panel>
 
-                  <div className="p-3.5 rounded-xl bg-blue-50/70 border border-blue-200 text-xs text-blue-950 space-y-1">
-                    <p className="font-black flex items-center gap-1.5">
-                      <Info className="h-3.5 w-3.5 text-blue-700" /> Remarque Déontologique CIMA
-                    </p>
-                    <p className="text-[11px] text-blue-800 leading-relaxed">
-                      L'expert mandaté opère en toute indépendance conformément à la législation CIMA. Ses conclusions techniques lient les parties pour l'estimation matérielle du préjudice.
-                    </p>
-                  </div>
-                </CardContent>
-              </Card>
-
-              {/* Navigation Stepper */}
-              <div className="flex items-center justify-between pt-2">
-                <Button
-                  variant="outline"
-                  onClick={() => setCurrentStep(2)}
-                  className="gap-1.5 font-bold cursor-pointer"
-                >
-                  <ChevronLeft className="h-4 w-4" /> Retour Chiffrage
+              <div className="flex items-center justify-between print:hidden">
+                <Button variant="outline" onClick={() => setCurrentStep(2)} className="gap-1.5">
+                  <ChevronLeft className="h-4 w-4" strokeWidth={1.75} /> Retour
                 </Button>
-                <Button
-                  onClick={() => setCurrentStep(4)}
-                  className="gap-1.5 bg-slate-900 hover:bg-slate-800 text-white font-black cursor-pointer"
-                >
-                  Valider et Signer le PV (Étape 4) <ChevronRight className="h-4 w-4" />
+                <Button onClick={() => setCurrentStep(4)} className="gap-1.5 bg-[#1b365d] hover:bg-[#152a4a]">
+                  Signer le PV <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
                 </Button>
               </div>
             </div>
           </div>
         )}
 
-        {/* ----------------------------------------------------------------- */}
-        {/* ÉTAPE 4 : PROCÈS-VERBAL OFFICIEL D'EXPERTISE CIMA & SIGNATURE    */}
-        {/* ----------------------------------------------------------------- */}
-        {currentStep === 4 && (
-          <div className="space-y-6">
-            {/* Document Officiel Imprimable (Procès-Verbal Formatisé CIMA) */}
-            <div className="bg-white rounded-3xl border-2 border-slate-300 p-6 sm:p-10 shadow-lg space-y-8 print:border-none print:shadow-none print:p-0">
-              {/* En-tête officiel de certificat */}
-              <div className="border-b-2 border-slate-900 pb-6 flex flex-col sm:flex-row items-center justify-between gap-6 text-center sm:text-left">
+        {readOnlySummary && !hasDetailedPv && (
+          <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 sm:p-8">
+            <h2 className="text-base font-semibold text-slate-900">Synthèse enregistrée</h2>
+            <dl className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
+              <div>
+                <dt className="text-xs text-slate-500">Référence sinistre</dt>
+                <dd className="font-medium">{claim.reference}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-500">Véhicule</dt>
+                <dd>
+                  {claim.vehicle?.immatriculation || '—'} · {claim.vehicle?.marque_modele || '—'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-500">Expert</dt>
+                <dd>{claim.expert_name || expertName || '—'}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-500">Chiffrage TTC retenu</dt>
+                <dd className="text-lg font-semibold text-[#1b365d]">{formatFCFA(displayAmount)}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-500">Valeur vénale</dt>
+                <dd>{formatFCFA(claim.valeur_venale ?? numericValeurVenale)}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-500">Date de dépôt</dt>
+                <dd>{submittedAtLabel}</dd>
+              </div>
+            </dl>
+            <p className="text-xs text-slate-500">
+              Le décompte détaillé n&apos;est pas disponible sur ce dossier (rapport déposé avant archivage serveur).
+              Les montants ci-dessus proviennent du registre sinistres Bethel Insurance.
+            </p>
+          </section>
+        )}
+
+        {(!showWizard || currentStep === 4) && (!readOnlySummary || hasDetailedPv) && (
+          <div className="space-y-5">
+            <div className="space-y-8 rounded-xl border border-slate-200 bg-white p-6 sm:p-8 print:border-0 print:p-0 print:shadow-none">
+              <div className="flex flex-col items-start justify-between gap-6 border-b border-slate-200 pb-6 sm:flex-row sm:items-center">
                 <div className="flex items-center gap-4">
                   <img
                     src="/bethel-logo.png"
                     alt="Bethel Comprehensive Insurance"
-                    className="h-16 w-auto object-contain"
+                    className="h-12 w-auto object-contain"
                   />
                   <div>
-                    <h2 className="text-lg font-black tracking-tight text-slate-950 uppercase">
-                      Bethel Comprehensive Insurance
-                    </h2>
-                    <p className="text-xs font-bold text-slate-600">
-                      Direction Générale • Département Sinistres & Règlements Automobiles
-                    </p>
-                    <p className="text-[11px] text-slate-500">
-                      Organisation des Assurances Africaines • Code CIMA Livre II
-                    </p>
+                    <h2 className="text-base font-semibold text-slate-900">Bethel Comprehensive Insurance</h2>
+                    <p className="text-sm text-slate-500">Sinistres &amp; Règlements</p>
                   </div>
                 </div>
+                <div className="sm:text-right">
+                  <p className="text-sm font-semibold text-slate-900">Procès-verbal d&apos;expertise</p>
+                  <p className="mt-0.5 font-mono text-xs text-slate-500">PV EXP-{claim.reference || 'SINISTRE'}</p>
+                  <p className="text-xs text-slate-400">{new Date().toLocaleDateString('fr-FR')}</p>
+                </div>
+              </div>
 
-                <div className="text-center sm:text-right">
-                  <div className="inline-block bg-slate-900 text-white px-3 py-1 text-xs font-black uppercase tracking-wider rounded-md">
-                    PROCÈS-VERBAL D'EXPERTISE CONTRADICTOIRE
-                  </div>
-                  <p className="font-mono text-xs font-black text-slate-900 mt-2">
-                    PV N° EXP-{claim.reference || 'SINISTRE'}
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="rounded-lg border border-slate-200 p-4 text-sm">
+                  <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Véhicule</h3>
+                  <dl className="space-y-1.5 text-slate-700">
+                    <div className="flex justify-between gap-4"><dt className="text-slate-500">Immatriculation</dt><dd className="font-medium">{claim.vehicle?.immatriculation || '—'}</dd></div>
+                    <div className="flex justify-between gap-4"><dt className="text-slate-500">Marque</dt><dd className="font-medium">{claim.vehicle?.marque_modele || '—'}</dd></div>
+                    <div className="flex justify-between gap-4"><dt className="text-slate-500">VIN</dt><dd className="font-mono text-xs">{vin || '—'}</dd></div>
+                    <div className="flex justify-between gap-4"><dt className="text-slate-500">Kilométrage</dt><dd>{kilometrage ? `${kilometrage} km` : '—'}</dd></div>
+                    <div className="flex justify-between gap-4"><dt className="text-slate-500">Énergie</dt><dd>{energie}</dd></div>
+                  </dl>
+                </div>
+                <div className="rounded-lg border border-slate-200 p-4 text-sm">
+                  <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Sinistre</h3>
+                  <dl className="space-y-1.5 text-slate-700">
+                    <div className="flex justify-between gap-4"><dt className="text-slate-500">Référence</dt><dd className="font-medium">{claim.reference}</dd></div>
+                    <div className="flex justify-between gap-4"><dt className="text-slate-500">Date</dt><dd>{formatDate(claim.incident_at)}</dd></div>
+                    <div className="flex justify-between gap-4"><dt className="text-slate-500">Lieu</dt><dd>{claim.location || '—'}</dd></div>
+                    <div className="flex justify-between gap-4"><dt className="text-slate-500">Impact</dt><dd>{pointChoc}</dd></div>
+                    <div className="flex justify-between gap-4"><dt className="text-slate-500">Concordance</dt><dd className="font-medium">{concordance}</dd></div>
+                  </dl>
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-3 flex items-center justify-between">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Décompte des réparations</h3>
+                  <span className="text-xs text-slate-400">{lineItems.length} postes</span>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead>
+                      <tr className="border-b border-slate-200 text-xs font-medium uppercase tracking-wide text-slate-500">
+                        <th className="py-2 pr-2 font-medium">Cat.</th>
+                        <th className="py-2 pr-2 font-medium">Désignation</th>
+                        <th className="py-2 pr-2 font-medium">Réf.</th>
+                        <th className="py-2 pr-2 text-center font-medium">Qté</th>
+                        <th className="py-2 pr-2 text-right font-medium">Fourniture</th>
+                        <th className="py-2 pr-2 text-center font-medium">M.O.</th>
+                        <th className="py-2 pr-2 text-center font-medium">Vét.</th>
+                        <th className="py-2 text-right font-medium">Total</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {lineItems.map((item) => {
+                        const qte = item.quantite || 1
+                        const brut = (item.prixUnitaire || 0) * qte
+                        const vet = brut * ((item.vetusteTaux || 0) / 100)
+                        const net = Math.max(0, brut - vet)
+                        const mo = (item.tempsMO || 0) * (item.tauxHoraire || 0)
+                        return (
+                          <tr key={item.id} className="text-slate-700">
+                            <td className="py-2 pr-2 text-xs text-slate-500">{item.type}</td>
+                            <td className="py-2 pr-2 font-medium text-slate-900">{item.designation || '—'}</td>
+                            <td className="py-2 pr-2 font-mono text-xs text-slate-500">{item.refOem || '—'}</td>
+                            <td className="py-2 pr-2 text-center">{qte}</td>
+                            <td className="py-2 pr-2 text-right">{formatFCFA(brut)}</td>
+                            <td className="py-2 pr-2 text-center">{item.tempsMO ? `${item.tempsMO} h` : '—'}</td>
+                            <td className="py-2 pr-2 text-center">{item.vetusteTaux > 0 ? `−${item.vetusteTaux}%` : '0 %'}</td>
+                            <td className="py-2 text-right font-medium">{formatFCFA(net + mo)}</td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                    <tfoot>
+                      <tr className="border-t border-slate-300">
+                        <td colSpan={4} className="py-3 text-sm font-semibold text-slate-900">Total des réparations</td>
+                        <td colSpan={4} className="py-3 text-right text-base font-semibold text-[#1b365d]">
+                          {formatFCFA(totals.totalTtc)}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 border border-slate-200 p-4 sm:grid-cols-3">
+                <div>
+                  <p className="text-xs text-slate-500">Valeur vénale (VAVS)</p>
+                  <p className="mt-0.5 text-sm font-semibold">{formatFCFA(numericValeurVenale)}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-slate-500">Ratio VEI</p>
+                  <p className="mt-0.5 text-sm font-semibold">
+                    {veiRatio > 0 ? `${veiRatio} %` : 'Non applicable'}
                   </p>
-                  <p className="text-[11px] text-slate-500 font-semibold">
-                    Date du rapport : {new Date().toLocaleDateString('fr-FR')}
+                </div>
+                <div>
+                  <p className="text-xs text-slate-500">Verdict</p>
+                  <p className="mt-0.5 text-sm font-semibold">
+                    {reparable ? 'Véhicule réparable' : 'Perte totale'}
                   </p>
                 </div>
               </div>
 
-              {/* Grille Synthétique Officielle */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-xs">
-                {/* Véhicule & Assuré */}
-                <div className="rounded-2xl border border-slate-200 p-4 space-y-2 bg-slate-50/50">
-                  <h4 className="font-black text-slate-900 uppercase text-[11px] border-b border-slate-200 pb-1">
-                    1. Renseignements Véhicule & Identification
-                  </h4>
-                  <div className="space-y-1 text-slate-700">
-                    <p>
-                      <strong>Immatriculation :</strong> {claim.vehicle?.immatriculation || 'Non renseigné'}
-                    </p>
-                    <p>
-                      <strong>Marque & Modèle :</strong> {claim.vehicle?.marque_modele || 'Non renseigné'}
-                    </p>
-                    <p>
-                      <strong>N° Châssis (VIN vérifié) :</strong> <span className="font-mono font-bold">{vin || 'Vérifié conforme'}</span>
-                    </p>
-                    <p>
-                      <strong>Compteur relevé :</strong> {kilometrage ? `${kilometrage} km` : 'Relevé au constat'}
-                    </p>
-                    <p>
-                      <strong>Énergie & Genre :</strong> {energie} • {genreVehicule}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Données Sinistre & Imputabilité */}
-                <div className="rounded-2xl border border-slate-200 p-4 space-y-2 bg-slate-50/50">
-                  <h4 className="font-black text-slate-900 uppercase text-[11px] border-b border-slate-200 pb-1">
-                    2. Circonstances & Concordance Matérielle
-                  </h4>
-                  <div className="space-y-1 text-slate-700">
-                    <p>
-                      <strong>Réf Sinistre :</strong> {claim.reference}
-                    </p>
-                    <p>
-                      <strong>Date survenance :</strong> {formatDate(claim.incident_at)}
-                    </p>
-                    <p>
-                      <strong>Lieu constaté :</strong> {claim.location || 'Localité déclarée'}
-                    </p>
-                    <p>
-                      <strong>Point d'impact :</strong> {pointChoc}
-                    </p>
-                    <p>
-                      <strong>Concordance :</strong>{' '}
-                      <span className="font-black uppercase text-emerald-800">
-                        {concordance}
-                      </span>
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Récapitulatif Exhaustif du Chiffrage */}
-              <div className="space-y-3">
-                <h4 className="font-black text-slate-900 uppercase text-xs border-b border-slate-200 pb-1 flex items-center justify-between">
-                  <span>3. Décompte Contradictoire des Fournitures et Main d'Œuvre</span>
-                  <span className="text-[11px] text-slate-500 font-semibold">{lineItems.length} postes retenus</span>
-                </h4>
-
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead>
-                    <tr className="border-b border-slate-200 bg-slate-100/70 font-black text-slate-800 text-[10px] uppercase">
-                      <th className="py-2 px-2">Catégorie</th>
-                      <th className="py-2 px-2">Désignation</th>
-                      <th className="py-2 px-2">Réf OEM</th>
-                      <th className="py-2 px-2 text-center">Qté</th>
-                      <th className="py-2 px-2 text-right">Fourniture</th>
-                      <th className="py-2 px-2 text-center">M.O</th>
-                      <th className="py-2 px-2 text-center">Vétusté</th>
-                      <th className="py-2 px-2 text-right">Sous-Total</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {lineItems.map((item) => {
-                      const qte = item.quantite || 1
-                      const brut = (item.prixUnitaire || 0) * qte
-                      const vet = brut * ((item.vetusteTaux || 0) / 100)
-                      const net = Math.max(0, brut - vet)
-                      const mo = (item.tempsMO || 0) * (item.tauxHoraire || 0)
-                      return (
-                        <tr key={item.id} className="text-slate-700">
-                          <td className="py-1.5 px-2 font-bold text-[11px] text-slate-500">{item.type}</td>
-                          <td className="py-1.5 px-2 font-bold text-slate-900">{item.designation || 'Poste de réparation'}</td>
-                          <td className="py-1.5 px-2 font-mono text-[11px] text-slate-500">{item.refOem || '—'}</td>
-                          <td className="py-1.5 px-2 text-center">{qte}</td>
-                          <td className="py-1.5 px-2 text-right">{formatFCFA(brut)}</td>
-                          <td className="py-1.5 px-2 text-center">{item.tempsMO ? `${item.tempsMO} h` : '—'}</td>
-                          <td className="py-1.5 px-2 text-center text-rose-600">
-                            {item.vetusteTaux > 0 ? `-${item.vetusteTaux}%` : '0%'}
-                          </td>
-                          <td className="py-1.5 px-2 text-right font-black text-slate-950">
-                            {formatFCFA(net + mo)}
-                          </td>
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                  <tfoot>
-                    <tr className="border-t-2 border-slate-900 font-black text-xs text-slate-900 bg-slate-50">
-                      <td colSpan={4} className="py-2.5 px-2 uppercase">
-                        Total Général Réparations CIMA (Pièces Nettes + MO + Peinture) :
-                      </td>
-                      <td colSpan={4} className="py-2.5 px-2 text-right text-base font-black text-slate-950">
-                        {formatFCFA(totals.totalTtc)}
-                      </td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-
-              {/* Cadre Économique & Arrêté Technique */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-4 rounded-2xl bg-slate-50 border border-slate-200 text-xs">
-                <div>
-                  <span className="text-[10px] font-black uppercase text-slate-500 block">
-                    Valeur Vénale Avant Sinistre (VAVS)
-                  </span>
-                  <span className="text-sm font-black text-slate-900 block mt-0.5">
-                    {formatFCFA(numericValeurVenale)}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-[10px] font-black uppercase text-slate-500 block">
-                    Ratio Économique VEI
-                  </span>
-                  <span className={`text-sm font-black block mt-0.5 ${veiRatio >= 75 ? 'text-rose-600' : 'text-emerald-700'}`}>
-                    {veiRatio > 0 ? `${veiRatio}% (Seuil CIMA 75%)` : 'Non applicable'}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-[10px] font-black uppercase text-slate-500 block">
-                    Verdict Réparabilité
-                  </span>
-                  <span className="text-sm font-black text-slate-900 block mt-0.5">
-                    {reparable ? 'Véhicule Réparable' : 'Perte Totale (Épave)'}
-                  </span>
-                </div>
-              </div>
-
-              {/* Conclusions Motivées */}
               {observations && (
-                <div className="space-y-1 text-xs">
-                  <h4 className="font-black text-slate-900 uppercase text-[11px]">
-                    Observations & Instructions de Remise en État :
-                  </h4>
-                  <p className="text-slate-700 leading-relaxed bg-slate-50/60 p-3.5 rounded-xl border border-slate-200 italic font-medium">
-                    « {observations} »
-                  </p>
+                <div>
+                  <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Observations</h3>
+                  <p className="rounded-lg bg-slate-50 px-4 py-3 text-sm leading-relaxed text-slate-700">{observations}</p>
                 </div>
               )}
 
-              {/* Bloc Agrément de l'Expert & Signature Électronique */}
-              <div className="border-t-2 border-slate-900 pt-6 grid grid-cols-1 md:grid-cols-2 gap-8 items-start">
-                {/* Formulaire des accréditations */}
-                <div className="space-y-3 text-xs">
-                  <h4 className="font-black text-slate-900 uppercase text-[11px]">
-                    Identité & Agrément de l'Expert Mandaté
-                  </h4>
-                  <div>
-                    <label className="text-[10px] font-black text-slate-500 uppercase block mb-0.5">
-                      Nom et Prénom de l'Expert Assermenté *
-                    </label>
-                    <Input
-                      placeholder="Ex: Ing. Caleb Fomo"
-                      value={expertName}
-                      onChange={(e) => setExpertName(e.target.value)}
-                      className="h-9 font-bold"
-                      disabled={isAlreadySubmitted && !isEditingReport}
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[10px] font-black text-slate-500 uppercase block mb-0.5">
-                      Raison Sociale du Cabinet d'Expertise
-                    </label>
-                    <Input
-                      placeholder="Ex: Bethel Expertises & Contrôles"
-                      value={expertCabinet}
-                      onChange={(e) => setExpertCabinet(e.target.value)}
-                      className="h-9 font-bold"
-                      disabled={isAlreadySubmitted && !isEditingReport}
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[10px] font-black text-slate-500 uppercase block mb-0.5">
-                      Numéro d'Agrément CIMA / Ordre Professionnel
-                    </label>
-                    <Input
-                      placeholder="Ex: EXP-CIMA-2026/048"
-                      value={expertAgreation}
-                      onChange={(e) => setExpertAgreation(e.target.value)}
-                      className="h-9 font-mono font-bold"
-                      disabled={isAlreadySubmitted && !isEditingReport}
-                    />
-                  </div>
+              <div className="grid grid-cols-1 gap-8 border-t border-slate-200 pt-6 md:grid-cols-2">
+                <div className="space-y-3">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Expert mandaté</h3>
+                  {readOnlySummary ? (
+                    <dl className="space-y-2 text-sm text-slate-700">
+                      <div>
+                        <dt className="text-xs text-slate-500">Nom</dt>
+                        <dd className="font-medium">{expertName || claim.expert_name || '—'}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs text-slate-500">Cabinet</dt>
+                        <dd>{expertCabinet || '—'}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs text-slate-500">N° d&apos;agrément</dt>
+                        <dd className="font-mono text-xs">{expertAgreation || '—'}</dd>
+                      </div>
+                    </dl>
+                  ) : (
+                    <>
+                      <Field label="Nom">
+                        <Input
+                          placeholder="Nom de l'expert"
+                          value={expertName}
+                          onChange={(e) => setExpertName(e.target.value)}
+                          className="h-10"
+                        />
+                      </Field>
+                      <Field label="Cabinet">
+                        <Input
+                          placeholder="Cabinet d'expertise"
+                          value={expertCabinet}
+                          onChange={(e) => setExpertCabinet(e.target.value)}
+                          className="h-10"
+                        />
+                      </Field>
+                      <Field label="N° d'agrément">
+                        <Input
+                          placeholder="EXP-CIMA-…"
+                          value={expertAgreation}
+                          onChange={(e) => setExpertAgreation(e.target.value)}
+                          className="h-10 font-mono"
+                        />
+                      </Field>
+                    </>
+                  )}
                 </div>
 
-                {/* Signature Pad */}
                 <div className="space-y-3">
-                  <h4 className="font-black text-slate-900 uppercase text-[11px] flex items-center justify-between">
-                    <span>Signature Numérique de l'Expert</span>
-                    <span className="text-[10px] text-slate-500 font-normal">Articles 230-235 Code CIMA</span>
-                  </h4>
-
-                  <SignatureCanvas
-                    value={signatureDataUrl}
-                    onChange={(val) => setSignatureDataUrl(val)}
-                    disabled={isAlreadySubmitted && !isEditingReport}
-                  />
-
-                  {/* Serment sur l'honneur */}
-                  <label className="flex items-start gap-2 text-[11px] text-slate-700 font-medium cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={swornDeclaration}
-                      onChange={(e) => setSwornDeclaration(e.target.checked)}
-                      disabled={isAlreadySubmitted && !isEditingReport}
-                      className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 mt-0.5 cursor-pointer"
-                    />
-                    <span>
-                      Je soussigné expert automobile agréé atteste sur l'honneur avoir procédé contradictoirement aux constatations matérielles et certifie sincère et exact le présent procès-verbal.
-                    </span>
-                  </label>
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Signature</h3>
+                  {readOnlySummary ? (
+                    signatureDataUrl ? (
+                      <div className="rounded-lg border border-slate-200 bg-white p-2">
+                        <img
+                          src={signatureDataUrl}
+                          alt="Signature de l'expert"
+                          className="mx-auto max-h-28 w-auto object-contain"
+                        />
+                      </div>
+                    ) : (
+                      <p className="text-sm text-slate-500">Signature électronique enregistrée.</p>
+                    )
+                  ) : (
+                    <>
+                      <SignatureCanvas
+                        value={signatureDataUrl}
+                        onChange={(val) => setSignatureDataUrl(val)}
+                        disabled={false}
+                      />
+                      <label className="flex cursor-pointer items-start gap-2.5 text-sm text-slate-600">
+                        <input
+                          type="checkbox"
+                          checked={swornDeclaration}
+                          onChange={(e) => setSwornDeclaration(e.target.checked)}
+                          className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#1b365d] focus:ring-[#1b365d]"
+                        />
+                        <span>
+                          J&apos;atteste avoir procédé aux constatations et certifie sincère et exact le présent
+                          procès-verbal.
+                        </span>
+                      </label>
+                    </>
+                  )}
                 </div>
               </div>
             </div>
 
-            {/* Actions de Clôture & Transmission */}
-            <div className="flex flex-wrap items-center justify-between gap-4 pt-4 print:hidden">
-              <Button
-                variant="outline"
-                onClick={() => setCurrentStep(3)}
-                className="gap-1.5 font-bold cursor-pointer"
-              >
-                <ChevronLeft className="h-4 w-4" /> Modifier l'Analyse (Étape 3)
-              </Button>
-
-              <div className="flex items-center gap-3">
-                <Button
-                  variant="outline"
-                  onClick={() => window.print()}
-                  className="gap-2 font-bold border-slate-300 hover:bg-slate-50 cursor-pointer"
-                >
-                  <Printer className="h-4 w-4 text-slate-600" /> Imprimer / Exporter PDF
-                </Button>
-
-                {(!isAlreadySubmitted || isEditingReport) && (
-                  <Button
-                    onClick={handleFinalSubmit}
-                    disabled={submitReportMutation.isPending}
-                    className="h-12 px-6 text-sm font-black bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg flex items-center gap-2 rounded-xl cursor-pointer"
-                  >
-                    {submitReportMutation.isPending ? (
-                      <>
-                        <Loader2 className="h-4 w-4 animate-spin" /> Transmission du PV en cours...
-                      </>
-                    ) : (
-                      <>
-                        <Send className="h-4 w-4" /> Signer et Transmettre le Rapport Officiel CIMA
-                      </>
-                    )}
+            <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
+              {showWizard ? (
+                <>
+                  <Button variant="outline" onClick={() => setCurrentStep(3)} className="gap-1.5">
+                    <ChevronLeft className="h-4 w-4" strokeWidth={1.75} /> Retour
                   </Button>
-                )}
-              </div>
+                  <div className="flex items-center gap-2">
+                    <Button variant="outline" onClick={() => window.print()} className="gap-1.5">
+                      <Printer className="h-4 w-4" strokeWidth={1.75} /> PDF
+                    </Button>
+                    <Button
+                      onClick={handleFinalSubmit}
+                      disabled={submitReportMutation.isPending}
+                      className="h-11 gap-2 bg-[#1b365d] px-5 hover:bg-[#152a4a]"
+                    >
+                      {submitReportMutation.isPending ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin" /> Envoi…
+                        </>
+                      ) : (
+                        <>
+                          <Send className="h-4 w-4" strokeWidth={1.75} /> Transmettre le rapport
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                </>
+              ) : null}
             </div>
           </div>
         )}

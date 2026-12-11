@@ -221,9 +221,9 @@ export default function Sidebar() {
           isMobileOpen ? 'translate-x-0' : '-translate-x-full'
         } md:translate-x-0 ${
           isCollapsed && !isMobileOpen ? 'md:w-20' : 'md:w-68 w-68'
-        } fixed md:sticky top-0 left-0 bg-[#0f172a] text-slate-300 transition-all duration-300 border-r border-slate-800 flex flex-col justify-between h-screen shrink-0 z-50 shadow-2xl md:shadow-md`}
+        } fixed md:sticky top-0 left-0 z-50 flex h-dvh min-h-0 shrink-0 flex-col border-r border-slate-800 bg-[#0f172a] text-slate-300 shadow-2xl transition-all duration-300 md:shadow-md`}
       >
-        <div className="flex flex-col">
+        <div className="flex min-h-0 flex-1 flex-col">
           {/* Logo area */}
           <div className={`p-4 border-b border-slate-800/80 flex items-center ${isCollapsed && !isMobileOpen ? 'justify-center' : 'justify-between'}`}>
             <div className="flex items-center gap-3 overflow-hidden">
@@ -259,7 +259,7 @@ export default function Sidebar() {
           </div>
 
           {/* Navigation Items Grouped by Domain */}
-          <nav className="p-3 space-y-3.5 overflow-y-auto max-h-[calc(100vh-160px)] custom-scrollbar">
+          <nav className="custom-scrollbar min-h-0 flex-1 space-y-3.5 overflow-y-auto p-3">
             {sections.map((section, sIdx) => {
               const visibleItems = section.items.filter(
                 (item) => userRole !== undefined && item.roles.some((role) => role === userRole)
@@ -326,7 +326,7 @@ export default function Sidebar() {
         </div>
 
         {/* User profile / Logout */}
-        <div className="p-3.5 border-t border-slate-800/80 bg-slate-950/40">
+        <div className="shrink-0 border-t border-slate-800/80 bg-slate-950/40 p-3.5">
           {(!isCollapsed || isMobileOpen) && (
             <div className="flex items-center gap-3 p-2.5 bg-slate-900/80 rounded-xl mb-2.5 border border-slate-800">
               <div className="h-8 w-8 shrink-0 rounded-lg bg-blue-600/20 text-blue-400 flex items-center justify-center font-black text-xs border border-blue-500/30">

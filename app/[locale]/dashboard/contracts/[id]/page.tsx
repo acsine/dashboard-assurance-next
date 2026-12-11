@@ -353,9 +353,12 @@ export default function ContractDetailPage({ params }: { params: Promise<{ id: s
               </CardHeader>
               <CardContent className="pt-6">
                 {contract?.status !== 'PAYE' ? (
-                  <div className="p-4 bg-amber-50 border border-amber-100 rounded-2xl text-xs text-amber-700 font-medium">
-                    ⚠️ Les documents (Carte Rose, Attestations, Fiche d'identification) ne peuvent
-                    être générés qu'après encaissement effectif de la prime totale (Statut: PAYE).
+                  <div className="flex items-start gap-2 p-4 bg-amber-50 border border-amber-100 rounded-2xl text-xs text-amber-700 font-medium">
+                    <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" strokeWidth={1.75} />
+                    <span>
+                      Les documents (Carte Rose, Attestations, Fiche d&apos;identification) ne peuvent
+                      être générés qu&apos;après encaissement effectif de la prime totale (Statut: PAYE).
+                    </span>
                   </div>
                 ) : (
                   <div className="space-y-5">

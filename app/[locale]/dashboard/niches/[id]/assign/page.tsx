@@ -244,7 +244,7 @@ function AssignmentContent({ id }: { id: string }) {
 
   if (nicheQuery.isLoading) {
     return (
-      <div className="flex min-h-screen flex-1 flex-col bg-slate-50/60">
+      <div className="flex min-h-0 h-full flex-1 flex-col bg-slate-50/60">
         <Header title="Attribution d’une niche" subtitle="Sélection et objectifs de l’agent" />
         <main className="mx-auto w-full max-w-7xl p-4 sm:p-6 lg:p-8">
           <LoadingSection
@@ -259,7 +259,7 @@ function AssignmentContent({ id }: { id: string }) {
 
   if (nicheQuery.isError) {
     return (
-      <div className="flex min-h-screen flex-1 flex-col bg-slate-50/60">
+      <div className="flex min-h-0 h-full flex-1 flex-col bg-slate-50/60">
         <Header title="Attribution d’une niche" subtitle="Sélection et objectifs de l’agent" />
         <main className="mx-auto w-full max-w-7xl p-4 sm:p-6 lg:p-8">
           <ErrorState
@@ -274,7 +274,7 @@ function AssignmentContent({ id }: { id: string }) {
 
   if (!niche) {
     return (
-      <div className="flex min-h-screen flex-1 flex-col bg-slate-50/60">
+      <div className="flex min-h-0 h-full flex-1 flex-col bg-slate-50/60">
         <Header title="Niche introuvable" subtitle="Cette niche n’existe pas ou a été supprimée" />
         <main className="mx-auto w-full max-w-7xl p-4 sm:p-6 lg:p-8">
           <Card className="rounded-2xl border-slate-200">
@@ -293,7 +293,7 @@ function AssignmentContent({ id }: { id: string }) {
   }
 
   return (
-    <div className="flex min-h-screen flex-1 flex-col bg-slate-50/60">
+    <div className="flex min-h-0 h-full flex-1 flex-col bg-slate-50/60">
       <Header
         title={niche.assigned_agent_id ? 'Réattribuer la niche' : 'Attribuer la niche'}
         subtitle="Choisissez l’agent et cadrez précisément sa mission"

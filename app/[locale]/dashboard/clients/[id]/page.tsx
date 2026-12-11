@@ -192,7 +192,7 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
 
   if (loadingClient) {
     return (
-      <div className="min-h-screen flex-1 bg-slate-50/70">
+      <div className="min-h-0 h-full flex-1 bg-slate-50/70">
         <Header title="Dossier client" subtitle="Chargement des informations" />
         <main className="mx-auto w-full max-w-7xl space-y-6 p-4 sm:p-6 lg:p-8" aria-busy="true">
           <div className="h-4 w-52 animate-pulse rounded bg-slate-200" />
@@ -210,7 +210,7 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
 
   if (!client) {
     return (
-      <div className="min-h-screen flex-1 bg-slate-50/70">
+      <div className="min-h-0 h-full flex-1 bg-slate-50/70">
         <Header title="Dossier client" subtitle="Client introuvable" />
         <main className="mx-auto flex w-full max-w-xl flex-1 items-center p-6">
           <Card className="w-full p-8 text-center">
@@ -234,7 +234,7 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
   const activeReference = client.att_num || client.att_number
 
   return (
-    <div className="min-h-screen flex-1 bg-slate-50/70">
+    <div className="min-h-0 h-full flex-1 bg-slate-50/70">
       <Header title="Dossier client" subtitle="Profil, véhicules, contrats et documents" />
 
       <main className="mx-auto w-full max-w-7xl space-y-6 p-4 sm:p-6 lg:p-8">

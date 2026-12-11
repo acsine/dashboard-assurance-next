@@ -243,7 +243,7 @@ export default function WalletPage() {
   const safeAgentWallets = Array.isArray(agentWallets) ? agentWallets : []
 
   return (
-    <div className="flex flex-col gap-8 p-6 md:p-8 bg-slate-50/50 min-h-screen">
+    <div className="flex flex-col gap-8 p-6 md:p-8 bg-slate-50/50 min-h-0 h-full">
       <Header
         title={t('title')}
         subtitle={t('subtitle')}

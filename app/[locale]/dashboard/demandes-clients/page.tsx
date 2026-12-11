@@ -101,7 +101,7 @@ export default function DemandesClientsPage() {
   const resolvedCount = items.filter((r) => ['RESOLU', 'CLOS'].includes(r.status)).length
 
   return (
-    <div className="flex flex-col gap-6 p-6 md:p-8 bg-slate-50 min-h-screen">
+    <div className="flex flex-col gap-6 p-6 md:p-8 bg-slate-50 min-h-0 h-full">
       <Header
         title={t('title')}
         subtitle={t('subtitle')}

@@ -100,7 +100,7 @@ export default function Header({ title, subtitle }: HeaderProps) {
           >
             <Bell className="h-4 w-4" />
             {unreadCount > 0 && (
-              <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 bg-rose-600 text-white text-[10px] font-black rounded-full border-2 border-white flex items-center justify-center">
+              <span className="absolute -top-0.5 -right-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-white bg-rose-600 px-1 text-[10px] font-black text-white">
                 {unreadCount > 9 ? '9+' : unreadCount}
               </span>
             )}
@@ -170,10 +170,10 @@ export default function Header({ title, subtitle }: HeaderProps) {
         {/* User Profile Badge */}
         <div className="hidden sm:flex items-center gap-2 h-10">
           <div className="hidden 2xl:block text-right leading-tight min-w-0">
-            <span className="text-xs font-extrabold text-slate-900 block truncate max-w-[140px]">
+            <span className="block max-w-[8.75rem] truncate text-xs font-extrabold text-slate-900">
               {user?.full_name || t('defaultUser')}
             </span>
-            <span className="text-[10px] text-blue-700 font-bold uppercase tracking-wider block truncate max-w-[140px]">
+            <span className="block max-w-[8.75rem] truncate text-[10px] font-bold uppercase tracking-wider text-blue-700">
               {user?.role || 'GESTIONNAIRE'}
             </span>
           </div>
