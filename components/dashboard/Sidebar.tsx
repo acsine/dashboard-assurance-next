@@ -188,6 +188,12 @@ export default function Sidebar() {
           roles: [ROLES.ADMIN, ROLES.RESPONSABLE],
         },
         {
+          name: t('paymentAccounts'),
+          path: '/dashboard/settings?tab=payment-mode',
+          icon: CreditCard,
+          roles: [ROLES.ADMIN],
+        },
+        {
           name: t('settings'),
           path: '/dashboard/settings',
           icon: Settings,

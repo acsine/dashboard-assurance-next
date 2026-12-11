@@ -1,7 +1,8 @@
 'use client'
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { useState, useEffect } from 'react'
+import { Suspense, useState, useEffect } from 'react'
+import { useSearchParams } from 'next/navigation'
 import {
   settingsApi,
   type PricingSettings,
@@ -64,10 +65,24 @@ const DEFAULT_GUIDE =
   '3. Utilisez l’estimation officielle avant toute proposition.\n' +
   '4. Ne promettez jamais un tarif avant validation du dossier.'
 
+function isSettingsTab(id: string | null): id is SettingsTab {
+  return TABS.some((tab) => tab.id === id)
+}
+
 function SettingsContent() {
   const t = useTranslations('settings')
+  const searchParams = useSearchParams()
   const queryClient = useQueryClient()
-  const [activeTab, setActiveTab] = useState<SettingsTab>('pricing')
+  const tabFromUrl = searchParams.get('tab')
+  const [activeTab, setActiveTab] = useState<SettingsTab>(
+    isSettingsTab(tabFromUrl) ? tabFromUrl : 'payment-mode',
+  )
+
+  useEffect(() => {
+    if (isSettingsTab(tabFromUrl)) {
+      setActiveTab(tabFromUrl)
+    }
+  }, [tabFromUrl])
 
   const [accessoires, setAccessoires] = useState('2500')
   const [asac, setAsac] = useState('1000')
@@ -416,7 +431,15 @@ function SettingsContent() {
 export default function SettingsPage() {
   return (
     <RoleGuard permission="settings:manage">
-      <SettingsContent />
+      <Suspense
+        fallback={
+          <div className="flex items-center justify-center p-16">
+            <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
+          </div>
+        }
+      >
+        <SettingsContent />
+      </Suspense>
     </RoleGuard>
   )
 }

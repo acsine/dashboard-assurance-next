@@ -266,6 +266,12 @@ export default function PaiementsDeclaresPage() {
         </div>
 
         <div className="flex items-center gap-3 flex-wrap">
+          <Link href="/dashboard/settings?tab=payment-mode">
+            <Button type="button" variant="outline" size="sm" className="text-xs font-bold gap-2">
+              <FileText className="h-4 w-4" />
+              Configurer comptes de versement
+            </Button>
+          </Link>
           {/* Search bar */}
           <div className="relative w-full sm:w-72">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 pointer-events-none" />
